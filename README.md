@@ -104,6 +104,13 @@ npm run admin -- promote you@example.com
 
 20 popular stocks including AAPL, GOOGL, MSFT, AMZN, TSLA, and more, with illustrative starting prices.
 
+## Documentation
+
+- [Business requirements](docs/BRD.md): scope, requirements, known defects and roadmap
+- [Specification](SPEC.md)
+- [API reference](API.md)
+- [Changelog](CHANGELOG.md)
+
 ## License
 
 MIT
