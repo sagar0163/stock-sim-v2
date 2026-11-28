@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { SECTORS } = require('../config/game');
 
 const pricePointSchema = new mongoose.Schema({
   price: Number,
@@ -41,7 +42,7 @@ const stockSchema = new mongoose.Schema({
   sector: {
     type: String,
     required: true,
-    enum: ['Technology', 'Finance', 'Healthcare', 'Energy', 'Retail', 'Automotive', 'Entertainment', 'Telecom']
+    enum: SECTORS
   },
   marketCap: {
     type: String,

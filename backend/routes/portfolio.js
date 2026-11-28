@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Transaction = require('../models/Transaction');
 const { auth } = require('../middleware/auth');
+const { STARTING_BALANCE } = require('../config/game');
 
 // Get user's portfolio
 router.get('/', auth, async (req, res) => {
@@ -36,7 +37,7 @@ router.get('/', auth, async (req, res) => {
     
     const totalValue = portfolio.reduce((sum, item) => sum + item.currentValue, 0) + user.balance;
     const totalInvested = portfolio.reduce((sum, item) => sum + (item.avgPrice * item.quantity), 0);
-    const totalPnL = (totalValue - user.balance - totalInvested) + (totalInvested - 100000);
+    const totalPnL = totalValue - STARTING_BALANCE;
     
     res.json({
       portfolio,
@@ -44,7 +45,7 @@ router.get('/', auth, async (req, res) => {
       totalValue: totalValue.toFixed(2),
       totalInvested: totalInvested.toFixed(2),
       totalPnL: totalPnL.toFixed(2),
-      initialBalance: 100000
+      initialBalance: STARTING_BALANCE
     });
   } catch (error) {
     res.status(500).json({ message: error.message });

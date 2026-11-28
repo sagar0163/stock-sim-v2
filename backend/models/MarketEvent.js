@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { SECTORS } = require('../config/game');
 
 const marketEventSchema = new mongoose.Schema({
   title: {
@@ -16,7 +17,7 @@ const marketEventSchema = new mongoose.Schema({
   },
   sectors: [{
     type: String,
-    enum: ['Technology', 'Finance', 'Healthcare', 'Energy', 'Retail', 'Automotive', 'Entertainment', 'Telecom']
+    enum: SECTORS
   }],
   impact: {
     type: Number,

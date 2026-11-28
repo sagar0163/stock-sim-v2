@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { parse } = require('node-html-parser');
 const fs = require('fs');
+const path = require('path');
 
 async function fetchSP500() {
   try {
@@ -18,15 +19,18 @@ async function fetchSP500() {
       return {
         symbol: cols[0].text.trim().replace('.', '-'),
         name: cols[1].text.trim(),
-        sector: cols[3].text.trim(),
+        sector: cols[2].text.trim(), // GICS Sector column
         description: cols[1].text.trim()
       };
     });
     
-    fs.writeFileSync('./data/sp500.json', JSON.stringify(stocks, null, 2));
+    const dataDir = path.join(__dirname, '../data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'sp500.json'), JSON.stringify(stocks, null, 2));
     console.log(`Saved ${stocks.length} stocks to sp500.json`);
   } catch (err) {
     console.error('Error fetching S&P 500:', err.message);
+    process.exitCode = 1;
   }
 }
 

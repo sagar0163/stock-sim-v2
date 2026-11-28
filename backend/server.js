@@ -5,6 +5,12 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
+// These values were committed to the public repository, so anyone can forge tokens with them.
+if (['stockgame_secret_key_2024', 'stockgame_super_secret_key_2024'].includes(process.env.JWT_SECRET)) {
+  console.error("FATAL ERROR: JWT_SECRET is a publicly known value. Generate a new one.");
+  process.exit(1);
+}
+
 const express = require('express');
 const http = require('http');
 const cors = require('cors');

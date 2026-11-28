@@ -36,6 +36,18 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Get movers (top gainers/losers)
+router.get('/movers', async (req, res) => {
+  try {
+    const gainers = await Stock.find().sort({ changePercent: -1 }).limit(5);
+    const losers = await Stock.find().sort({ changePercent: 1 }).limit(5);
+    
+    res.json({ gainers, losers });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
 // Get stock by symbol
 router.get('/:symbol', async (req, res) => {
   try {
@@ -70,18 +82,6 @@ router.get('/meta/sectors', async (req, res) => {
   try {
     const sectors = await Stock.distinct('sector');
     res.json(sectors);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// Get movers (top gainers/losers)
-router.get('/movers', async (req, res) => {
-  try {
-    const gainers = await Stock.find().sort({ changePercent: -1 }).limit(5);
-    const losers = await Stock.find().sort({ changePercent: 1 }).limit(5);
-    
-    res.json({ gainers, losers });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

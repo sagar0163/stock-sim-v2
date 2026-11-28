@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const MarketEvent = require('../models/MarketEvent');
 const Stock = require('../models/Stock');
-const { auth } = require('../middleware/auth');
+const { auth, requireAdmin } = require('../middleware/auth');
 
 // Get active market events
 router.get('/events', async (req, res) => {
@@ -14,8 +14,8 @@ router.get('/events', async (req, res) => {
   }
 });
 
-// Create market event (admin only - simplified for now)
-router.post('/events', auth, async (req, res) => {
+// Create market event (admin only)
+router.post('/events', auth, requireAdmin, async (req, res) => {
   try {
     const { title, description, type, sectors, impact, duration } = req.body;
     
@@ -63,8 +63,8 @@ router.post('/events', auth, async (req, res) => {
   }
 });
 
-// End event
-router.delete('/events/:id', auth, async (req, res) => {
+// End event (admin only)
+router.delete('/events/:id', auth, requireAdmin, async (req, res) => {
   try {
     const event = await MarketEvent.findById(req.params.id);
     if (!event) {
