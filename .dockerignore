@@ -7,4 +7,6 @@ data/
 .gitignore
 README.md
 *.md
-frontend/
+**/node_modules
+backend/test
+backend/.env

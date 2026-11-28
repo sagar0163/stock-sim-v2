@@ -1,11 +1,10 @@
 const mongoose = require('mongoose');
 
-const connectDB = async () => {
+const DEFAULT_URI = 'mongodb://localhost:27017/stockgame?directConnection=true';
+
+const connectDB = async (uri = process.env.MONGODB_URI || DEFAULT_URI) => {
   try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/stockgame', {
-      useNewUrlParser: true,
-      useUnifiedTopology: true
-    });
+    const conn = await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
     console.log(`MongoDB Connected: ${conn.connection.host}`);
     return conn;
   } catch (error) {

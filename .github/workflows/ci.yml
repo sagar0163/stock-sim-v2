@@ -1,4 +1,4 @@
-name: CI/CD
+name: CI
 
 on:
   push:
@@ -6,47 +6,57 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    defaults:
+      run:
+        working-directory: backend
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Setup Node.js
-      uses: actions/setup-node@v3
-      with:
-        node-version: '18'
-        cache: 'npm'
-        cache-dependency-path: backend/package-lock.json
-    
-    - name: Install dependencies
-      run: |
-        cd backend
-        npm install
-    
-    - name: Run linter
-      run: |
-        cd backend
-        npm run lint || true
-    
-    - name: Build
-      run: |
-        cd backend
-        npm run build || true
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Trades use transactions, so the tests need a replica set
+      - name: Start MongoDB
+        working-directory: .
+        run: docker compose up -d --wait mongodb
+        env:
+          JWT_SECRET: unused-by-the-database
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
 
   docker:
     runs-on: ubuntu-latest
-    
+    env:
+      JWT_SECRET: ci-only-secret-not-used-anywhere-else
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Build Docker image
-      run: docker build -t stock-sim .
-    
-    - name: Test container
-      run: |
-        docker run -d -p 3000:3000 --name test-app stock-sim
-        sleep 5
-        docker logs test-app
-        docker stop test-app
+      - uses: actions/checkout@v4
+
+      - name: Start the whole app
+        run: docker compose up -d --build --wait
+
+      - name: Check that it serves the game
+        run: |
+          docker compose exec -T backend npm run seed
+          curl --fail --silent http://localhost:3000/api/health
+          curl --fail --silent http://localhost:3000/ | grep -q 'Stock Sim'
+          curl --fail --silent 'http://localhost:3000/api/stocks?limit=1' | grep -q '"symbol"'
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs

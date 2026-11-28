@@ -3,67 +3,41 @@ const router = express.Router();
 const User = require('../models/User');
 const Stock = require('../models/Stock');
 const { auth } = require('../middleware/auth');
+const { LIST_FIELDS } = require('../services/marketSimulator');
+const { HttpError, asyncHandler } = require('../utils/errors');
+const validate = require('../utils/validate');
 
 // Get user's watchlist
-router.get('/', auth, async (req, res) => {
-  try {
-    const user = await User.findById(req.user.id);
-    
-    if (user.watchlist.length === 0) {
-      return res.json({ watchlist: [] });
-    }
-    
-    const stocks = await Stock.find({ symbol: { $in: user.watchlist } });
-    
-    res.json({ watchlist: stocks });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.get('/', auth, asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user.id, 'watchlist').lean();
+  const watchlist = await Stock.find({ symbol: { $in: user.watchlist } }, LIST_FIELDS).sort({ symbol: 1 }).lean();
+  res.json({ watchlist });
+}));
+
+// Changes are single atomic updates, so they cannot collide with a trade on the same account
+const changeWatchlist = (filter, update, conflictMessage) => async (userId) => {
+  const user = await User.findOneAndUpdate({ _id: userId, ...filter }, update, { new: true, projection: 'watchlist' });
+  if (!user) {
+    throw new HttpError(400, conflictMessage);
   }
-});
+  return user.watchlist;
+};
 
 // Add to watchlist
-router.post('/:symbol', auth, async (req, res) => {
-  try {
-    const symbol = req.params.symbol.toUpperCase();
-    
-    const stock = await Stock.findOne({ symbol });
-    if (!stock) {
-      return res.status(404).json({ message: 'Stock not found' });
-    }
-    
-    const user = await User.findById(req.user.id);
-    
-    if (user.watchlist.includes(symbol)) {
-      return res.status(400).json({ message: 'Stock already in watchlist' });
-    }
-    
-    user.watchlist.push(symbol);
-    await user.save();
-    
-    res.json({ message: 'Added to watchlist', watchlist: user.watchlist });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.post('/:symbol', auth, asyncHandler(async (req, res) => {
+  const symbol = validate.symbol(req.params.symbol);
+  if (!(await Stock.exists({ symbol }))) {
+    throw new HttpError(404, 'Stock not found');
   }
-});
+  const add = changeWatchlist({ watchlist: { $ne: symbol } }, { $push: { watchlist: symbol } }, 'Stock already in watchlist');
+  res.json({ message: 'Added to watchlist', watchlist: await add(req.user.id) });
+}));
 
 // Remove from watchlist
-router.delete('/:symbol', auth, async (req, res) => {
-  try {
-    const symbol = req.params.symbol.toUpperCase();
-    
-    const user = await User.findById(req.user.id);
-    
-    if (!user.watchlist.includes(symbol)) {
-      return res.status(400).json({ message: 'Stock not in watchlist' });
-    }
-    
-    user.watchlist = user.watchlist.filter(s => s !== symbol);
-    await user.save();
-    
-    res.json({ message: 'Removed from watchlist', watchlist: user.watchlist });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.delete('/:symbol', auth, asyncHandler(async (req, res) => {
+  const symbol = validate.symbol(req.params.symbol);
+  const remove = changeWatchlist({ watchlist: symbol }, { $pull: { watchlist: symbol } }, 'Stock not in watchlist');
+  res.json({ message: 'Removed from watchlist', watchlist: await remove(req.user.id) });
+}));
 
 module.exports = router;

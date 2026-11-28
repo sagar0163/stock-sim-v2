@@ -29,8 +29,11 @@ const seedDB = async () => {
         description: s.description || s.name,
         price: basePrice,
         previousPrice: basePrice,
+        dayOpen: basePrice,
+        dayDate: new Date().toISOString().slice(0, 10),
         priceHistory: Array.from({ length: 20 }, (_, i) => ({
-          price: basePrice * (1 + (Math.random() - 0.5) * 0.05),
+          // A short gentle path that ends at the starting price
+          price: Math.round(basePrice * (1 + (Math.random() - 0.5) * 0.004) * 100) / 100,
           timestamp: new Date(Date.now() - (20 - i) * 60000)
         }))
       };

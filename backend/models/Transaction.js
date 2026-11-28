@@ -37,6 +37,14 @@ const transactionSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  // Profit or loss against the average purchase price, on sales
+  realizedPnl: {
+    type: Number
+  },
+  // Chosen by the client so that a repeated request cannot trade twice
+  requestId: {
+    type: String
+  },
   timestamp: {
     type: Date,
     default: Date.now
@@ -46,5 +54,9 @@ const transactionSchema = new mongoose.Schema({
 // Index for queries
 transactionSchema.index({ userId: 1, timestamp: -1 });
 transactionSchema.index({ userId: 1, symbol: 1 });
+transactionSchema.index(
+  { userId: 1, requestId: 1 },
+  { unique: true, partialFilterExpression: { requestId: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Transaction', transactionSchema);

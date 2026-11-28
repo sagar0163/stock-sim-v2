@@ -1,19 +1,20 @@
-FROM node:18-alpine
+FROM node:24-alpine
 
-WORKDIR /app
+ENV NODE_ENV=production
+WORKDIR /app/backend
 
 # Install dependencies
 COPY backend/package*.json ./
-RUN npm install --production
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy application
+# The server also serves the web app from ../frontend
 COPY backend/ ./
+COPY frontend/ ../frontend/
 
-# Create data directory
-RUN mkdir -p data
+# Writable folder for the optional S&P 500 list
+RUN mkdir -p data && chown node:node data
+USER node
 
-# Expose port
 EXPOSE 3000
 
-# Start server
-CMD ["npm", "start"]
+CMD ["node", "server.js"]

@@ -1,33 +1,34 @@
 # Stock Simulation Game
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version">
-  <img src="https://img.shields.io/badge/node-18+-green.svg" alt="Node">
+  <img src="https://img.shields.io/badge/version-2.0.0-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/node-20+-green.svg" alt="Node">
   <img src="https://img.shields.io/badge/license-MIT-orange.svg" alt="License">
 </p>
 
-Virtual stock trading game with real-time market simulation.
+Virtual stock trading game with real-time market simulation. No real money is involved.
 
 ## Features
 
-- 📈 Virtual Trading - Buy and sell stocks with $100,000 virtual cash
-- 📊 Real-time Prices - Live price updates every 5 seconds
-- 👥 Leaderboards - Compete with other traders
-- 💼 Portfolio Tracking - Monitor your holdings and P&L
-- ⭐ Watchlist - Track favorite stocks
-- 📜 Transaction History - Review all your trades
+- 📈 Trading with $100,000 of virtual cash, with a price chart and a confirmation step
+- 📊 Live prices every 5 seconds, simulated by default or from Finnhub with an API key
+- 📰 Market news that moves sectors and expires
+- 💼 Portfolio value, daily and total profit and loss, and allocation
+- 👥 All-time, weekly and daily leaderboards
+- 🏆 Achievements, and a fresh start for players who lose more than half
+- ⭐ Watchlist and filterable trade history
+- 📱 Works on phones and desktops, in light and dark themes
 
 ## Tech Stack
 
-- **Backend**: Node.js, Express, MongoDB, Socket.io
-- **Frontend**: Vue.js 3, TailwindCSS
-- **Real-time**: Socket.io for live price updates
+- **Backend**: Node.js, Express, MongoDB (Mongoose), Socket.io
+- **Frontend**: Vue.js 3 and plain CSS, served by the backend with no build step
 
 ## Quick Start
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20+
 - MongoDB 6+ running as a replica set (local or Atlas)
 
 ### MongoDB replica set
@@ -55,29 +56,21 @@ cp .env.example .env
 # For the S&P 500 instead, run `npm run fetch-sp500` first.
 npm run seed
 
-# Start backend
+# Start the app
 npm run dev
 ```
 
-### Running
-
-```bash
-# Backend runs on http://localhost:3000
-
-# Open frontend
-# Simply open frontend/index.html in browser
-# Or serve it:
-cd frontend
-npx serve .
-```
+Open <http://localhost:3000>. The server serves both the web app and the API, so there is nothing else to start.
 
 ### Docker
 
 ```bash
 export JWT_SECRET=$(openssl rand -hex 32)
-docker compose up -d
+docker compose up -d --build
 docker compose exec backend npm run seed
 ```
+
+Then open <http://localhost:3000>. The database port is published to this computer only.
 
 ### Administrators
 
@@ -88,25 +81,34 @@ cd backend
 npm run admin -- promote you@example.com
 ```
 
-## API Endpoints
+## Settings
 
-### Auth
-- POST /api/auth/register
-- POST /api/auth/login
-- GET /api/auth/me
+Set these in `backend/.env`, or for Docker in your shell or a `.env` file next to `docker-compose.yml`.
 
-### Stocks
-- GET /api/stocks
-- GET /api/stocks/:symbol
-- GET /api/stocks/search/:query
+| Variable | Default | Purpose |
+|---|---|---|
+| `JWT_SECRET` | required | Signs sign-in tokens |
+| `MONGODB_URI` | local database | Must point to a replica set |
+| `FINNHUB_API_KEY` | empty | Use real prices; without it prices are simulated |
+| `AUTO_NEWS` | `true` | Made-up news in simulated mode |
+| `CORS_ORIGINS` | empty | Other websites allowed to call the API |
+| `TRUST_PROXY` | empty | Number of reverse proxies in front of the app |
+| `API_RATE_LIMIT` | `600` | Requests per minute per address |
+| `AUTH_RATE_LIMIT` | `20` | Failed sign-ins per 15 minutes per address |
 
-### Portfolio
-- GET /api/portfolio
-- POST /api/portfolio/buy
-- POST /api/portfolio/sell
+With a free Finnhub key only a few stocks are refreshed on each update, so a large stock list updates slowly.
 
-### Leaderboard
-- GET /api/leaderboard
+## Tests
+
+The tests need a MongoDB replica set on `localhost:27017` (or set `MONGODB_TEST_URI`). They use their own databases, named `stocksim_test_*`, and delete them afterwards.
+
+```bash
+docker compose up -d --wait mongodb
+cd backend
+npm test
+```
+
+See [API.md](API.md) for the endpoints.
 
 ## Default Stocks
 

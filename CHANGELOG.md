@@ -2,17 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - Unreleased
+
+### Added
+- Price charts, a market news feed with expiring events, achievements, daily and weekly leaderboards, and a fresh start for players below $50,000.
+- Confirmation step for orders; repeated requests with the same `requestId` trade once.
+- Automated tests, and `GET /api/health` that reports database problems.
 
 ### Changed
-- MongoDB must run as a replica set; the server refuses to start otherwise. Docker Compose sets one up.
+- **Breaking:** the API returns amounts as numbers.
+- The web app was rebuilt for phones and desktops and is served by the backend on port 3000. It loads no third-party scripts.
+- Prices move gently, stay within 20% of the day's open, and change is measured from that open.
+- Prices come from Finnhub only when `FINNHUB_API_KEY` is set.
+- MongoDB must run as a replica set; the server refuses to start otherwise. Docker Compose sets one up and publishes the database to the local computer only.
+- Node.js 20 or later is required. The container runs on Node.js 24 as a non-root user.
+- CI fails when linting or tests fail.
 
 ### Security
 - Creating and ending market events requires the administrator role.
 - Removed the JWT secret from `docker-compose.yml` and `.env.example`; the previously published values are refused.
+- Input validation, sign-in and request rate limits, security headers, and cross-site requests refused by default.
+- Passwords need at least 8 characters.
+- Updated dependencies.
 
 ### Fixed
 - A failure during a buy or sell could change cash and holdings without recording the transaction.
+- Live updates reset the market search and sector filter, and the trade window showed old prices.
+- Fractional share orders, invalid page numbers and some search text caused errors or were accepted.
+- Watchlist changes could fail during a trade.
 - Web UI failed at startup because `addToWatchlist` was undefined.
 - Market screen was missing from the navigation.
 - Balance, watchlist and history did not load after reload or sign-in.

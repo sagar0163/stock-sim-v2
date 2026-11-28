@@ -1,0 +1,57 @@
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+const security = require('./middleware/security');
+const { errorHandler } = require('./utils/errors');
+
+const FRONTEND_DIR = path.join(__dirname, '../frontend');
+
+const createApp = () => {
+  const app = express();
+  app.disable('x-powered-by');
+  // Set TRUST_PROXY to the number of proxies in front of the app, so limits apply per visitor
+  if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY));
+
+  app.use(security.headers());
+
+  // The web app
+  const vueDir = path.dirname(require.resolve('vue/package.json'));
+  app.get('/vendor/vue.js', (req, res) => res.sendFile(path.join(vueDir, 'dist/vue.global.prod.js')));
+  app.use(express.static(FRONTEND_DIR));
+
+  // The API
+  const api = express.Router();
+  api.use(cors({ origin: security.allowedOrigins() }));
+  api.use(security.apiLimiter());
+  api.use(express.json({ limit: '10kb' }));
+  api.use((req, res, next) => {
+    req.body = req.body || {};
+    next();
+  });
+
+  api.get('/health', (req, res) => {
+    const connected = mongoose.connection.readyState === 1;
+    res.status(connected ? 200 : 503).json({
+      status: connected ? 'ok' : 'unavailable',
+      database: connected ? 'connected' : 'disconnected',
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  api.use('/auth', require('./routes/auth'));
+  api.use('/stocks', require('./routes/stocks'));
+  api.use('/portfolio', require('./routes/portfolio'));
+  api.use('/watchlist', require('./routes/watchlist'));
+  api.use('/transactions', require('./routes/transactions'));
+  api.use('/leaderboard', require('./routes/leaderboard'));
+  api.use('/market', require('./routes/market'));
+  api.use('/account', require('./routes/account'));
+  api.use((req, res) => res.status(404).json({ message: 'Not found' }));
+
+  app.use('/api', api);
+  app.use(errorHandler);
+  return app;
+};
+
+module.exports = createApp;

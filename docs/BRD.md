@@ -93,6 +93,8 @@ Status: **Done** works by code reading, **Partial** incomplete or defective, **M
 
 **Update 2026-11-28:** the release blockers D-01, D-02, D-03, D-04, D-06, D-07, D-09 and D-10, and the FR-02 session restore gap, were fixed in pull request 11 and checked against a MongoDB 6 database. D-05 (atomic trades) was fixed afterwards using MongoDB transactions, which require a replica set. The tables in sections 7, 8 and 11 and their line numbers describe the baseline commit, before these fixes. The old signing keys remain in git history, so any deployment that used them needs a new key.
 
+**Update 2026-11-28 (version 2.0):** the work that followed also addresses D-08 and the gaps in live updates, trade confirmation, dashboard, charts, events with expiry, mobile layout, input validation, rate limiting, tests and CI. The requirement tables have not been re-audited line by line. Still open: the decisions in section 13 and the features that depend on them.
+
 "Checked" shows how each was confirmed. The application was not started against a database.
 
 | ID | Severity | Defect | Where | Checked |
