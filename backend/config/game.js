@@ -8,11 +8,9 @@ const MAX_ORDER_QUANTITY = 1000000;
 
 const MARKET = {
   tickMs: 5000,
-  // Standard deviation of one tick's random move (0.0008 = 0.08%, about 2% an hour)
-  tickVolatility: 0.0008,
-  // How strongly a price is pulled back towards the day's opening price on each tick
-  meanReversion: 0.002,
-  // Random movement cannot take a price further than this from the day's open
+  // Standard deviation of one tick's random move (0.0005 = 0.05%, about 1.3% an hour)
+  tickVolatility: 0.0005,
+  // A price that moves this far from the day's open stops until the next day
   dailyLimit: 0.2,
   // About half an hour of price points at the default tick
   historyPoints: 360,

@@ -5,14 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [2.0.0] - Unreleased
 
 ### Added
+- The Floor, the new home screen: a market map by sector, one-minute price predictions you draw or call up or down, hold-to-trade buttons, and your money shown to scale. Predictions earn points only and are stored in the browser.
 - Price charts, a market news feed with expiring events, achievements, daily and weekly leaderboards, and a fresh start for players below $50,000.
-- Confirmation step for orders; repeated requests with the same `requestId` trade once.
+- Confirmation step for orders typed into the order form (on the Floor, letting go of a held button places the order); repeated requests with the same `requestId` trade once.
 - Automated tests, and `GET /api/health` that reports database problems.
 
 ### Changed
 - **Breaking:** the API returns amounts as numbers.
 - The web app was rebuilt for phones and desktops and is served by the backend on port 3000. It loads no third-party scripts.
-- Prices move gently, stay within 20% of the day's open, and change is measured from that open.
+- Prices move gently and at random, with no pull towards any level. A price that moves 20% from the day's open stops until the next day. Change is measured from that open.
 - Prices come from Finnhub only when `FINNHUB_API_KEY` is set.
 - MongoDB must run as a replica set; the server refuses to start otherwise. Docker Compose sets one up and publishes the database to the local computer only.
 - Node.js 20 or later is required. The container runs on Node.js 24 as a non-root user.

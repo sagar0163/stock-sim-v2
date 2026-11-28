@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="A virtual stock trading game. No real money.">
   <title>Stock Sim - Virtual Trading Game</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230ea5e9'/><path d='M6 22l7-7 5 4 8-10' fill='none' stroke='white' stroke-width='3'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ffc247'/><path d='M6 22l7-7 5 4 8-10' fill='none' stroke='%231d1400' stroke-width='3'/></svg>">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -71,62 +71,82 @@
 
       <main id="content" ref="content" tabindex="-1">
 
-        <!-- Dashboard -->
-        <section v-if="view === 'dashboard'">
-          <h2>Dashboard</h2>
-          <div v-if="totals" class="hero card">
-            <div class="muted">Portfolio value</div>
-            <div class="big">{{ money(totals.value) }}</div>
-            <div :class="trend(totals.daily)">{{ arrow(totals.daily) }} {{ signedMoney(totals.daily) }} ({{ signedPercent(totals.dailyPercent) }}) today</div>
-          </div>
+        <!-- The floor -->
+        <section v-if="view === 'dashboard'" class="floor">
+          <h2 class="sr">The floor</h2>
+          <header v-if="totals" class="worth">
+            <div>
+              <div class="muted">Net worth</div>
+              <div class="huge">{{ money(totals.value) }}</div>
+              <div class="deltas">
+                <span :class="trend(totals.pnl)">{{ arrow(totals.pnl) }} {{ signedMoney(totals.pnl) }} ({{ signedPercent(totals.pnlPercent) }}) since the start</span>
+                <span :class="trend(totals.daily)">{{ signedMoney(totals.daily) }} today</span>
+              </div>
+            </div>
+            <div class="scores">
+              <div><span class="muted">Prediction score</span><strong class="gold">{{ predictions.tally.count ? Math.round(predictions.tally.total / predictions.tally.count) : '—' }}</strong><small class="muted">{{ predictions.tally.count ? 'average of ' + predictions.tally.count + ' on this device' : 'draw your first one' }}</small></div>
+              <button @click="go('awards')"><span class="muted">Awards</span><strong>{{ earnedCount }}/{{ awards.length }}</strong><small class="muted">see all</small></button>
+            </div>
+          </header>
           <div v-else class="skeleton tall"></div>
 
-          <div v-if="totals" class="stats">
-            <div class="card"><div class="muted">Total profit / loss</div><div class="stat" :class="trend(totals.pnl)">{{ signedMoney(totals.pnl) }}</div><small :class="trend(totals.pnl)">{{ signedPercent(totals.pnlPercent) }}</small></div>
-            <div class="card"><div class="muted">Cash</div><div class="stat">{{ money(totals.cash) }}</div></div>
-            <div class="card"><div class="muted">Holdings</div><div class="stat">{{ holdings.length }}</div></div>
-            <button class="card clickable" @click="go('awards')"><span class="muted">Awards</span><span class="stat">{{ earnedCount }} / {{ awards.length }}</span></button>
+          <button class="wire" @click="go('news')">
+            <span class="tag">News</span>
+            <span v-if="news.length" aria-live="polite" :class="news[0].type === 'positive' ? 'up' : news[0].type === 'negative' ? 'down' : ''">{{ news[0].title }}</span>
+            <span v-else class="muted">Quiet for now. Headlines arrive every few minutes.</span>
+            <small v-if="news.length" class="muted">{{ when(news[0].startTime) }}</small>
+          </button>
+
+          <p v-if="portfolio && !holdings.length" class="hint"><strong>Make your first trade:</strong> pick a company on the floor, then hold Buy and let go when the amount looks right.</p>
+
+          <div class="arena">
+            <div class="floor-area card">
+              <floor-map v-if="mapStocks.length" :stocks="mapStocks" :selected="stage.symbol" :shares="mapShares" :wave="wave" @select="focus"></floor-map>
+              <div v-else class="skeleton"></div>
+              <small class="floor-key muted">Size shows today's move · gold ring is your money<template v-if="mapStocks.length < Object.keys(quotes).length"> · showing {{ mapStocks.length }} of {{ Object.keys(quotes).length }}</template></small>
+            </div>
+
+            <div v-if="focused" class="stage card">
+              <div class="line">
+                <div><h3>{{ focused.symbol }}</h3><small class="muted">{{ focused.name }} · {{ focused.sector }}</small></div>
+                <div class="right"><span class="big">{{ money(focused.price) }}</span><small :class="trend(focused.changePercent)">{{ arrow(focused.changePercent) }} {{ signedPercent(focused.changePercent) }} today</small></div>
+                <button class="star static" :class="{ on: watchSymbols.has(focused.symbol) }" :aria-pressed="watchSymbols.has(focused.symbol)" :aria-label="'Watch ' + focused.symbol" @click="toggleWatch(focused.symbol)">★</button>
+              </div>
+
+              <call-chart :key="stage.symbol" :history="stagePrices" :call="prediction" @predict="onPredict"></call-chart>
+
+              <div class="call-line" role="status">
+                <template v-if="!prediction">
+                  <span class="muted">Draw it, or call it:</span>
+                  <span class="leans"><button class="btn" :disabled="stagePrices.length < 2 || !connected" @click="lean(1)">Up</button><button class="btn" :disabled="stagePrices.length < 2 || !connected" @click="lean(-1)">Down</button></span>
+                </template>
+                <span v-else-if="prediction.score === undefined" class="gold">Prediction running · {{ predictions.secondsLeft(prediction) }}s left</span>
+                <template v-else>
+                  <span v-if="prediction.score === null" class="muted">Prices were interrupted, so that one was not scored.</span>
+                  <span v-else><strong class="gold">{{ prediction.score }} / 100.</strong> 50 matches guessing no change.</span>
+                  <button class="btn" @click="onPredict(null)">Draw again</button>
+                </template>
+              </div>
+
+              <div class="holds">
+                <hold-button side="buy" :symbol="focused.symbol" :price="focused.price" :max="buyMax" :disabled="stage.busy || !connected || !portfolio" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
+                <hold-button side="sell" :symbol="focused.symbol" :price="focused.price" :max="heldShares(focused.symbol)" :disabled="stage.busy || !connected || !portfolio" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
+              </div>
+              <div class="line">
+                <small class="muted">{{ stage.busy ? 'Sending your order…' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
+                <button class="link" @click="openTrade(focused.symbol)">Type an exact amount</button>
+              </div>
+            </div>
+            <div v-else class="skeleton stage"></div>
           </div>
 
-          <div v-if="portfolio && !holdings.length" class="empty card">
-            <h3>Make your first trade</h3>
-            <p class="muted">Pick a company, choose how many shares, and watch how it performs.</p>
-            <button class="btn primary" @click="go('market')">Browse the market</button>
-          </div>
-
-          <div class="columns">
-            <div v-if="holdings.length">
-              <h3>Your holdings</h3>
-              <ul class="rows card">
-                <li v-for="p in holdings.slice(0, 5)" :key="p.symbol">
-                  <button @click="openTrade(p.symbol, 'sell')">
-                    <span><strong>{{ p.symbol }}</strong><small class="muted">{{ p.quantity }} shares</small></span>
-                    <span class="right"><strong>{{ money(p.currentValue) }}</strong><small :class="trend(p.pnl)">{{ signedPercent(p.pnlPercent) }}</small></span>
-                  </button>
-                </li>
-              </ul>
-            </div>
-            <div>
-              <h3>Today's movers</h3>
-              <ul class="rows card">
-                <li v-for="s in [...gainers, ...losers]" :key="s.symbol">
-                  <button @click="openTrade(s.symbol)">
-                    <span><strong>{{ s.symbol }}</strong><small class="muted">{{ s.name }}</small></span>
-                    <spark-line :values="s.spark"></spark-line>
-                    <span class="right"><strong>{{ money(s.price) }}</strong><small :class="trend(s.changePercent)">{{ arrow(s.changePercent) }} {{ signedPercent(s.changePercent) }}</small></span>
-                  </button>
-                </li>
-                <li v-if="!gainers.length && !losers.length" class="muted pad">No price moves yet today.</li>
-              </ul>
-            </div>
-            <div>
-              <h3>Latest news</h3>
-              <ul class="rows card">
-                <li v-for="n in news.slice(0, 4)" :key="n._id" class="pad">
-                  <div><strong :class="n.type === 'positive' ? 'up' : n.type === 'negative' ? 'down' : ''">{{ n.title }}</strong><small class="muted">{{ when(n.startTime) }}</small></div>
-                </li>
-                <li v-if="!news.length" class="muted pad">No news yet.</li>
-              </ul>
+          <div v-if="totals" class="money">
+            <h3>Your money, to scale</h3>
+            <div class="slices">
+              <button v-for="p in holdings" :key="p.symbol" :class="['slice', { selected: stage.symbol === p.symbol }]" :style="{ flexGrow: p.currentValue }" :aria-label="p.symbol + ', ' + money(p.currentValue) + ', ' + signedPercent(p.pnlPercent)" :title="p.symbol + ' ' + money(p.currentValue)" @click="focus(p.symbol)">
+                <strong>{{ p.symbol }}</strong><small :class="trend(p.pnl)">{{ signedPercent(p.pnlPercent) }}</small>
+              </button>
+              <div class="slice cash-slice" :style="{ flexGrow: totals.cash }"><strong>Cash</strong><small>{{ money(totals.cash) }}</small></div>
             </div>
           </div>
         </section>
@@ -405,7 +425,7 @@
           <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
           <div class="line">
             <button class="btn" :disabled="trade.busy" @click="trade.review = null">Back</button>
-            <button class="btn grow" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="trade.busy || !!tradeProblem" @click="confirmOrder">{{ trade.busy ? 'Sending…' : 'Confirm ' + trade.side }}</button>
+            <button class="btn grow" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="trade.busy || (!!tradeProblem && !trade.unsure)" @click="confirmOrder">{{ trade.busy ? 'Sending…' : 'Confirm ' + trade.side }}</button>
           </div>
         </template>
       </div>
@@ -422,6 +442,7 @@
 <noscript><p>Stock Sim needs JavaScript.</p></noscript>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/vendor/vue.js"></script>
+<script src="floor.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
