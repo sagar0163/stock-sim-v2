@@ -38,9 +38,9 @@ router.get('/', auth, asyncHandler(async (req, res) => {
 router.get('/summary', auth, asyncHandler(async (req, res) => {
   const groups = await Transaction.aggregate([
     { $match: { userId: new mongoose.Types.ObjectId(req.user.id) } },
-    { $group: { _id: '$type', count: { $sum: 1 }, total: { $sum: '$total' }, realized: { $sum: '$realizedPnl' } } }
+    { $group: { _id: '$type', count: { $sum: 1 }, total: { $sum: '$total' }, realized: { $sum: '$realizedPnl' }, fees: { $sum: '$fee' } } }
   ]);
-  const find = (type) => groups.find((g) => g._id === type) || { count: 0, total: 0, realized: 0 };
+  const find = (type) => groups.find((g) => g._id === type) || { count: 0, total: 0, realized: 0, fees: 0 };
   const buys = find('buy');
   const sells = find('sell');
 
@@ -49,7 +49,8 @@ router.get('/summary', auth, asyncHandler(async (req, res) => {
     totalBought: roundMoney(buys.total),
     totalSold: roundMoney(sells.total),
     netInvestment: roundMoney(buys.total - sells.total),
-    realizedPnl: roundMoney(sells.realized)
+    realizedPnl: roundMoney(sells.realized),
+    fees: roundMoney(buys.fees + sells.fees)
   });
 }));
 

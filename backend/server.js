@@ -21,6 +21,10 @@ const Stock = require('./models/Stock');
 const Transaction = require('./models/Transaction');
 const Snapshot = require('./models/Snapshot');
 const marketSimulator = require('./services/marketSimulator');
+const Account = require('./models/Account');
+const LedgerEntry = require('./models/LedgerEntry');
+const economy = require('./services/economyService');
+const { ECONOMY } = require('./config/game');
 const { recordSnapshots } = require('./services/valuationService');
 
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
@@ -29,7 +33,10 @@ const start = async () => {
   await connectDB();
   await connectDB.assertTransactionsSupported();
   // The unique indexes must exist before the first request
-  await Promise.all([Transaction.init(), Snapshot.init()]);
+  await Promise.all([Transaction.init(), Snapshot.init(), Account.init(), LedgerEntry.init()]);
+  // Stops here if accounts from an older version have not been converted
+  await economy.open();
+  await economy.check();
 
   const server = http.createServer(createApp());
   const io = new Server(server, { cors: { origin: allowedOrigins(), methods: ['GET', 'POST'] } });
@@ -43,12 +50,20 @@ const start = async () => {
   snapshot();
   const snapshotTimer = setInterval(snapshot, SNAPSHOT_INTERVAL_MS);
 
+  // Also lists any stocks added while the server is running
+  const checkTimer = setInterval(() => {
+    economy.open()
+      .then(() => economy.check())
+      .catch((error) => console.error('Error checking the economy:', error));
+  }, ECONOMY.checkIntervalMs);
+
   const port = process.env.PORT || 3000;
   server.listen(port, () => console.log(`Server running: http://localhost:${port}`));
 
   const shutdown = () => {
     marketSimulator.stop();
     clearInterval(snapshotTimer);
+    clearInterval(checkTimer);
     io.close(() => mongoose.disconnect().finally(() => process.exit(0)));
     setTimeout(() => process.exit(0), 5000).unref();
   };

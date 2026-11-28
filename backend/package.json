@@ -1,12 +1,13 @@
 {
   "name": "stock-sim-game-backend",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Stock Simulation Game Backend",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node scripts/seed.js",
+    "migrate": "node scripts/migrate.js",
     "fetch-sp500": "node scripts/fetch-sp500.js",
     "admin": "node scripts/admin.js",
     "lint": "find . -name '*.js' -not -path './node_modules/*' -exec node --check {} \\; && node --check ../frontend/app.js && node --check ../frontend/floor.js",

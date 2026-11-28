@@ -1,10 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const Stock = require('../models/Stock');
-const { MARKET } = require('../config/game');
+const pricing = require('../services/pricing');
+const { MARKET, MAX_ORDER_QUANTITY } = require('../config/game');
 const { LIST_FIELDS } = require('../services/marketSimulator');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
+const { fromCents } = require('../utils/money');
 
 const SORTS = {
   symbol: { symbol: 1 },
@@ -20,7 +22,7 @@ const listWithSpark = async (query) => {
   const stocks = await query
     .select({ ...fields, priceHistory: { $slice: -MARKET.sparkPoints } })
     .lean();
-  return stocks.map(({ priceHistory = [], ...stock }) => ({ ...stock, spark: priceHistory.map((p) => p.price) }));
+  return stocks.map(({ priceHistory = [], ...stock }) => ({ ...pricing.listing(stock), spark: priceHistory.map((p) => p.price) }));
 };
 
 const searchFilter = (query) => {
@@ -69,9 +71,32 @@ router.get('/search/:query', asyncHandler(async (req, res) => {
   res.json(await listWithSpark(Stock.find(searchFilter(req.params.query)).sort(SORTS.symbol).limit(10)));
 }));
 
+// What an order would cost or pay right now. Account limits are checked when it is placed.
+router.get('/:symbol/quote', asyncHandler(async (req, res) => {
+  const symbol = validate.symbol(req.params.symbol);
+  const side = validate.oneOf(req.query.side, 'side', ['buy', 'sell'], 'buy');
+  const quantity = validate.integer(req.query.quantity, 'quantity', { min: 1, max: MAX_ORDER_QUANTITY, fallback: 1 });
+  const stock = await Stock.findOne({ symbol }, '-priceHistory').lean();
+  if (!stock) {
+    throw new HttpError(404, 'Stock not found');
+  }
+  const terms = pricing.quote(stock, side, quantity);
+  res.json({
+    symbol,
+    side,
+    quantity,
+    price: stock.price,
+    averagePrice: fromCents(terms.gross) / quantity,
+    fee: fromCents(terms.fee),
+    total: fromCents(terms.total),
+    priceAfter: pricing.priceOf(terms.midAfter),
+    halted: pricing.isHalted(stock)
+  });
+}));
+
 // Get stock by symbol, including its price history
 router.get('/:symbol', asyncHandler(async (req, res) => {
-  const stock = await Stock.findOne({ symbol: validate.symbol(req.params.symbol) }).lean();
+  const stock = await Stock.findOne({ symbol: validate.symbol(req.params.symbol) }, '-ref -k -issued -makerShares').lean();
   if (!stock) {
     throw new HttpError(404, 'Stock not found');
   }

@@ -14,7 +14,14 @@ const User = require('../../models/User');
 const Transaction = require('../../models/Transaction');
 const Snapshot = require('../../models/Snapshot');
 const MarketEvent = require('../../models/MarketEvent');
+const Account = require('../../models/Account');
+const LedgerEntry = require('../../models/LedgerEntry');
 const valuation = require('../../services/valuationService');
+const economy = require('../../services/economyService');
+const ledger = require('../../services/ledger');
+const pricing = require('../../services/pricing');
+
+const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry];
 
 // Every test file uses its own database, which is deleted afterwards
 const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';
@@ -33,12 +40,14 @@ let base;
 let counter = 0;
 
 const resetData = async () => {
-  await Promise.all([User, Transaction, Snapshot, MarketEvent, Stock].map((model) => model.deleteMany({})));
+  await Promise.all(MODELS.map((model) => model.deleteMany({})));
   const today = new Date().toISOString().slice(0, 10);
   await Stock.insertMany(STOCKS.map(([symbol, name, price, sector]) => ({
     symbol, name, price, sector, previousPrice: price, dayOpen: price, dayDate: today,
     priceHistory: [{ price }, { price }]
   })));
+  await economy.open();
+  await economy.check();
   valuation.clearCache();
 };
 
@@ -47,7 +56,7 @@ const start = async (name) => {
   uri.pathname = `/stocksim_test_${name}`;
   await mongoose.connect(uri.toString(), { serverSelectionTimeoutMS: 5000 });
   await mongoose.connection.dropDatabase();
-  await Promise.all([User, Transaction, Snapshot, MarketEvent, Stock].map((model) => model.init()));
+  await Promise.all(MODELS.map((model) => model.init()));
   await resetData();
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
@@ -87,16 +96,33 @@ const register = async (overrides = {}) => {
   return { ...response.body, credentials: body, id: response.body.user.id };
 };
 
-const order = (player, side, symbol, quantity, requestId) => request(`/api/portfolio/${side}`, {
-  method: 'POST', token: player.token, body: { symbol, quantity, requestId }
+const order = (player, side, symbol, quantity, requestId, worstTotal) => request(`/api/portfolio/${side}`, {
+  method: 'POST', token: player.token, body: { symbol, quantity, requestId, worstTotal }
 });
 
-const setPrice = async (symbol, price) => {
-  await Stock.updateOne({ symbol }, { price });
+// Moves a stock to a price, as if its day had opened there unless another opening is given
+const setPrice = async (symbol, price, { dayOpen = price } = {}) => {
+  const stock = await Stock.findOne({ symbol }).lean();
+  const ref = pricing.refFor(price, stock.k, pricing.netSold(stock));
+  await Stock.updateOne({ symbol }, { price, ref, dayOpen });
   valuation.clearCache();
 };
 
+// Gives or takes cash through the ledger, so that the accounts still balance
+const setCash = async (userId, dollars) => {
+  await mongoose.connection.transaction(async (session) => {
+    const user = await User.findById(userId).session(session);
+    await ledger.grant(user, Math.round(dollars * 100) - user.cash, 'grant', session);
+    await user.save({ session });
+  });
+  valuation.clearCache();
+};
+
+const cashOf = async (userId) => (await User.findById(userId).lean()).cash / 100;
+
+const assertBalanced = async () => assert.deepEqual(await economy.check(), []);
+
 module.exports = {
-  start, stop, resetData, request, register, order, setPrice,
-  Stock, User, Transaction, Snapshot, MarketEvent, valuation
+  start, stop, resetData, request, register, order, setPrice, setCash, cashOf, assertBalanced,
+  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, valuation, economy
 };

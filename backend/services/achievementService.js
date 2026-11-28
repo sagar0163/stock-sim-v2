@@ -16,7 +16,7 @@ const ACHIEVEMENTS = [
 // Returns every achievement with progress, saving any newly earned ones
 const getAchievements = async (userId) => {
   const [user, trades, winningSales, prices] = await Promise.all([
-    User.findById(userId, 'balance portfolio achievements').lean(),
+    User.findById(userId, 'cash portfolio achievements').lean(),
     Transaction.countDocuments({ userId }),
     Transaction.countDocuments({ userId, type: 'sell', realizedPnl: { $gt: 0 } }),
     loadPrices()

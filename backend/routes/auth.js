@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const { generateToken, auth } = require('../middleware/auth');
@@ -6,14 +7,20 @@ const { authLimiter } = require('../middleware/security');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
 const valuation = require('../services/valuationService');
+const ledger = require('../services/ledger');
+const { STARTING_BALANCE } = require('../config/game');
+const { exclusive } = require('../utils/queue');
+const { toCents, fromCents } = require('../utils/money');
 
 const publicUser = (user) => ({
   id: user._id,
   username: user.username,
   email: user.email,
   role: user.role,
-  balance: user.balance,
-  portfolio: user.portfolio,
+  balance: fromCents(user.cash),
+  portfolio: user.portfolio.map(({ symbol, name, quantity, cost }) => (
+    { symbol, name, quantity, avgPrice: fromCents(cost) / quantity }
+  )),
   watchlist: user.watchlist,
   resets: user.resets
 });
@@ -28,8 +35,14 @@ router.post('/register', authLimiter(), asyncHandler(async (req, res) => {
     throw new HttpError(400, 'That username or email is already registered');
   }
 
-  const user = await User.create({ username, email, password });
-  await valuation.todaysBaseline(user._id, user.balance);
+  // The account and its starting money are saved together
+  let user;
+  await exclusive(() => mongoose.connection.transaction(async (session) => {
+    user = new User({ username, email, password });
+    await ledger.grant(user, toCents(STARTING_BALANCE), 'grant', session);
+    await user.save({ session });
+  }));
+  await valuation.todaysBaseline(user._id, STARTING_BALANCE);
   valuation.clearCache();
 
   res.status(201).json({ token: generateToken(user._id), user: publicUser(user) });

@@ -100,7 +100,7 @@ createApp({
     const view = ref('dashboard');
     const menuOpen = ref(false);
     const connected = ref(false);
-    const market = reactive({ mode: 'simulated', sectors: [] });
+    const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 } });
     const quotes = reactive({});
     const loading = reactive({});
     const toasts = ref([]);
@@ -236,7 +236,8 @@ createApp({
     // Values follow live prices between server loads
     const holdings = computed(() => (portfolio.value?.portfolio || []).map((item) => {
       const price = quotes[item.symbol]?.price ?? item.currentPrice;
-      const value = round(price * item.quantity);
+      // The server's figure is what selling now would pay; it moves in step with the price
+      const value = round((item.currentValue * price) / item.currentPrice);
       const pnl = round(value - item.invested);
       return {
         ...item, currentPrice: price, currentValue: value, pnl,
@@ -256,7 +257,8 @@ createApp({
         value, cash: data.balance, pnl, daily,
         pnlPercent: (pnl / data.initialBalance) * 100,
         dailyPercent: startOfDay ? (daily / startOfDay) * 100 : 0,
-        canReset: value < data.resetThreshold,
+        canReset: value < data.resetThreshold && !data.nextResetAt,
+        nextResetAt: data.nextResetAt,
         resetThreshold: data.resetThreshold
       };
     });
@@ -329,6 +331,9 @@ createApp({
 
     // ---------- leaderboard, awards, news ----------
     const ranks = reactive({ period: 'all', entries: [], players: 0, mine: null });
+    const economy = ref(null);
+    const loadEconomy = () => run('economy', async () => { economy.value = await api('/market/economy'); });
+
     const loadRanks = (period = ranks.period) => run('ranks', async () => {
       ranks.period = period;
       const [board, mine] = await Promise.all([
@@ -367,8 +372,38 @@ createApp({
       new Set([stage.symbol, ...holdings.value.map((p) => p.symbol), ...watchlist.value])));
     const mapShares = computed(() => Object.fromEntries(holdings.value
       .map((p) => [p.symbol, totals.value?.value ? p.currentValue / totals.value.value : 0])));
-    const buyMax = computed(() => (focused.value && portfolio.value
-      ? Math.floor((portfolio.value.balance * 0.995) / focused.value.price) : 0));
+    // ---------- what an order comes to ----------
+    // The same sum the server does: along the market maker's price curve, with its spread and fee
+    const orderValue = (stock, side, quantity) => {
+      if (!stock || !(quantity > 0)) return { total: 0, fee: 0, priceAfter: stock?.price || 0 };
+      const { spread, feeRate } = market.costs;
+      const k = spread ? stock.k || 0 : 0;
+      const direction = side === 'buy' ? 1 : -1;
+      const units = k ? (direction * Math.expm1(direction * k * quantity)) / k : quantity;
+      const gross = stock.price * units * (1 + (direction * spread) / 2);
+      const fee = gross * feeRate;
+      return {
+        total: round(gross + direction * fee),
+        fee: round(fee),
+        priceAfter: round(stock.price * Math.exp(direction * k * quantity))
+      };
+    };
+    const investedIn = (symbol) => holdings.value.find((p) => p.symbol === symbol)?.invested || 0;
+    // The most that can be bought: limited by cash and by how much may go into one company.
+    // A little is held back for costs and for the price moving.
+    const mostToBuy = (stock) => {
+      if (!stock || !portfolio.value || stock.halted) return 0;
+      const limit = portfolio.value.positionLimit;
+      const room = limit ? limit - investedIn(stock.symbol) : Infinity;
+      return Math.max(0, Math.floor((Math.min(portfolio.value.balance, room) * 0.995) / stock.price));
+    };
+    // The worst total the player accepts: half a percent from what they were shown
+    const worstFor = (side, total) => round(side === 'buy' ? total * 1.005 + 0.02 : Math.max(0, total * 0.995 - 0.02));
+
+    const buyMax = computed(() => mostToBuy(focused.value));
+    const stageCost = (side) => (quantity) => orderValue(focused.value, side, quantity).total;
+    const buyCost = stageCost('buy');
+    const sellCost = stageCost('sell');
 
     const loadStage = async () => {
       const { symbol } = stage;
@@ -409,12 +444,14 @@ createApp({
       stage.busy = true;
       const requestId = newRequestId();
       const price = quotes[symbol]?.price;
+      const { total } = orderValue(quotes[symbol], side, quantity);
+      const worstTotal = worstFor(side, total);
       try {
-        await sendOrder({ side, symbol, quantity, requestId });
+        await sendOrder({ side, symbol, quantity, requestId, worstTotal });
       } catch (error) {
         // After a lost reply or a server fault, offer a retry that cannot trade twice
         if (!error.silent && !(error.status < 500)) {
-          openTrade(symbol, side, { quantity, review: { price, requestId }, error: error.message });
+          openTrade(symbol, side, { quantity, review: { price, total, worstTotal, requestId }, error: error.message });
         } else {
           report(error);
         }
@@ -444,14 +481,18 @@ createApp({
     const held = computed(() => holdings.value.find((p) => p.symbol === trade.symbol)?.quantity || 0);
     const maxQuantity = computed(() => {
       if (!selected.value || !portfolio.value) return 0;
-      return trade.side === 'sell' ? held.value : Math.floor(portfolio.value.balance / selected.value.price);
+      return trade.side === 'sell' ? held.value : mostToBuy(selected.value);
     });
-    const estimate = computed(() => round((selected.value?.price || 0) * (Number(trade.quantity) || 0)));
+    const estimate = computed(() => orderValue(selected.value, trade.side, Number(trade.quantity) || 0));
     const tradeProblem = computed(() => {
       if (!Number.isInteger(trade.quantity) || trade.quantity < 1) return 'Enter a whole number of shares.';
       if (!portfolio.value) return '';
-      if (trade.quantity > maxQuantity.value) {
-        return trade.side === 'buy' ? 'Not enough cash for this order.' : `You hold ${held.value} shares.`;
+      if (selected.value?.halted) return 'This price reached today\'s limit, so trading stops until tomorrow.';
+      if (trade.side === 'sell') return trade.quantity > held.value ? `You hold ${held.value} shares.` : '';
+      if (estimate.value.total > portfolio.value.balance) return 'Not enough cash for this order.';
+      const limit = portfolio.value.positionLimit;
+      if (limit && investedIn(trade.symbol) + estimate.value.total > limit) {
+        return `You can put at most ${money(limit)} into one company.`;
       }
       return '';
     });
@@ -476,17 +517,18 @@ createApp({
 
     // The request id stays the same for retries of one confirmed order
     const reviewOrder = () => {
-      trade.review = { price: selected.value.price, requestId: newRequestId() };
+      const { total } = estimate.value;
+      trade.review = { price: selected.value.price, total, worstTotal: worstFor(trade.side, total), requestId: newRequestId() };
       trade.unsure = false;
       trade.error = '';
     };
-    const sendOrder = async ({ side, symbol, quantity, requestId }, onFilled) => {
-      const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId } });
+    const sendOrder = async ({ side, symbol, quantity, requestId, worstTotal }, onFilled) => {
+      const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal } });
       user.value.balance = data.balance;
       onFilled?.();
       const t = data.transaction;
       const result = side === 'sell' ? ` (${signedMoney(t.realizedPnl)})` : '';
-      toast(`${side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol} at ${money(t.price)}, total ${money(t.total)}${result}`, 'success');
+      toast(`${side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol} at ${money(t.price)}, total ${money(t.total)} with ${money(t.fee)} fee${result}`, 'success');
       await loadPortfolio();
       refreshView();
       loadAwards(true);
@@ -497,7 +539,7 @@ createApp({
       trade.error = '';
       const { side, symbol, quantity, review } = trade;
       try {
-        await sendOrder({ side, symbol, quantity, requestId: review.requestId }, () => {
+        await sendOrder({ side, symbol, quantity, requestId: review.requestId, worstTotal: review.worstTotal }, () => {
           // The player may have closed this panel and opened another while waiting
           if (trade.review === review) closeTrade();
         });
@@ -518,7 +560,7 @@ createApp({
       dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); },
       market: loadStocks,
       portfolio: loadPortfolio,
-      leaderboard: () => loadRanks(),
+      leaderboard: () => { loadRanks(); loadEconomy(); },
       watchlist: loadWatchlist,
       history: () => loadHistory(),
       news: loadNews,
@@ -599,7 +641,7 @@ createApp({
       token, user, booting, view, views, go, menuOpen, connected, market, loading, toasts,
       auth, submitAuth, logout,
       filters, stockList, shownCount, sectorOptions, quotes,
-      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, focus,
+      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy,
       predictions, prediction, onPredict, lean, holdOrder,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,

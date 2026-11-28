@@ -1,7 +1,7 @@
 # Stock Simulation Game
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.0-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/version-3.0.0-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/node-20+-green.svg" alt="Node">
   <img src="https://img.shields.io/badge/license-MIT-orange.svg" alt="License">
 </p>
@@ -14,10 +14,11 @@ Virtual stock trading game with real-time market simulation. No real money is in
 - ✏️ Draw where a price will go in the next minute and score it (points only, kept on your device)
 - 📈 Trading with $100,000 of virtual cash: hold to size an order and let go, or type an exact amount and confirm
 - 📊 Live prices every 5 seconds, simulated by default or from Finnhub with an API key
+- 🏦 A closed economy: every cent is issued by a treasury, trades are made with a market maker, and orders move prices
 - 📰 Market news that moves sectors and expires
 - 💼 Portfolio value, daily and total profit and loss, and allocation
 - 👥 All-time, weekly and daily leaderboards
-- 🏆 Achievements, and a fresh start for players who lose more than half
+- 🏆 Achievements, and a fresh start, at most once a week, for players who lose more than half
 - ⭐ Watchlist and filterable trade history
 - 📱 Works on phones and desktops, in light and dark themes
 
@@ -54,7 +55,7 @@ npm install
 cp .env.example .env
 # Edit .env: set your MongoDB URI and JWT_SECRET (openssl rand -hex 32)
 
-# Load stocks (20 defaults). This replaces any stocks already in the database.
+# Load stocks (20 defaults) and open the market. Only for a new database.
 # For the S&P 500 instead, run `npm run fetch-sp500` first.
 npm run seed
 
@@ -82,6 +83,47 @@ Only administrators can create or end market events. Register in the app, then:
 cd backend
 npm run admin -- promote you@example.com
 ```
+
+## Upgrading from 2.0
+
+Version 3 stores money differently, so existing accounts have to be converted once. The server and `npm run seed` refuse to run on a database that has not been converted. **Do not seed an existing database**: your stocks stay as they are.
+
+Conversion keeps accounts, cash (rounded to the cent), holdings and what was paid for them, history, achievements, watchlists and prices. Holdings in companies that are no longer listed are paid out in cash at cost. Daily and weekly leaderboards start again, and holdings are now valued at what selling them would pay, so total values drop slightly. It all happens in one database transaction, so it either completes or changes nothing.
+
+Stop the server first, and back up the database. Then, from `backend/`:
+
+```bash
+mongodump --uri="mongodb://localhost:27017/stockgame?directConnection=true" --archive=../../stockgame-backup.archive
+npm install
+npm run migrate -- --dry-run   # reports what would be converted
+npm run migrate
+npm start
+```
+
+With Docker:
+
+```bash
+docker compose build
+docker compose stop backend
+docker compose exec -T mongodb mongodump --db stockgame --archive > ../stockgame-backup.archive
+docker compose run --rm backend npm run migrate -- --dry-run
+docker compose run --rm backend npm run migrate
+docker compose up -d
+```
+
+To go back to 2.0, stop the server, drop the database (restoring over it would leave the new collections behind), restore the backup with `mongorestore --archive`, and run the old version.
+
+## The economy
+
+- A **treasury** issues all money and shares. New players get $100,000 from it. A **market maker** starts with $10,000,000 and $5,000,000 of each company's shares, and is the other side of every trade.
+- Every movement is a balanced entry in a ledger, in whole cents. The server checks every minute that nothing has been created or lost. If the check fails, trading stops and `/api/health` reports it.
+- **Orders move prices.** Buying raises a price and selling lowers it: a $100,000 order moves it by about 0.2%. Splitting an order does not make it cheaper.
+- **Trading costs** a 0.2% gap between the buying and selling price, plus a 0.1% fee on each side. Fees return to the treasury.
+- A player can put at most $200,000 into one company.
+- A price that moves 20% from the day's open halts trading in that company until the next day (UTC). Orders that would cross the limit are refused.
+- With real prices (`FINNHUB_API_KEY`), orders have no price effect, costs, limit or halt.
+
+Run only one server process against a database: trades and price updates are queued inside it.
 
 ## Settings
 
