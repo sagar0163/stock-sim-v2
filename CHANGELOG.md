@@ -4,11 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- MongoDB must run as a replica set; the server refuses to start otherwise. Docker Compose sets one up.
+
 ### Security
 - Creating and ending market events requires the administrator role.
 - Removed the JWT secret from `docker-compose.yml` and `.env.example`; the previously published values are refused.
 
 ### Fixed
+- A failure during a buy or sell could change cash and holdings without recording the transaction.
 - Web UI failed at startup because `addToWatchlist` was undefined.
 - Market screen was missing from the navigation.
 - Balance, watchlist and history did not load after reload or sign-in.

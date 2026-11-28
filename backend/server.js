@@ -43,7 +43,12 @@ app.use(cors());
 app.use(express.json());
 
 // Database
-connectDB();
+connectDB()
+  .then(connectDB.assertTransactionsSupported)
+  .catch((error) => {
+    console.error(`FATAL ERROR: ${error.message}`);
+    process.exit(1);
+  });
 
 // Initialize market
 marketSimulator.initialize().then(() => {

@@ -28,7 +28,15 @@ Virtual stock trading game with real-time market simulation.
 ### Prerequisites
 
 - Node.js 18+
-- MongoDB (local or Atlas)
+- MongoDB 6+ running as a replica set (local or Atlas)
+
+### MongoDB replica set
+
+Buying and selling use MongoDB transactions, so the server does not start against a standalone MongoDB. Pick one:
+
+- **Docker:** `docker compose up -d mongodb` starts a single-node replica set.
+- **Local `mongod`:** start it with `--replSet rs0` (or set `replication.replSetName: rs0` in `mongod.conf` and restart), then run `mongosh --eval "rs.initiate()"` once. Existing data is kept.
+- **Atlas:** clusters are already replica sets.
 
 ### Installation
 
@@ -67,8 +75,8 @@ npx serve .
 
 ```bash
 export JWT_SECRET=$(openssl rand -hex 32)
-docker-compose up -d
-docker-compose exec backend npm run seed
+docker compose up -d
+docker compose exec backend npm run seed
 ```
 
 ### Administrators

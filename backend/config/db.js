@@ -14,4 +14,15 @@ const connectDB = async () => {
   }
 };
 
+// Trades use multi-document transactions, which a standalone MongoDB server rejects
+const assertTransactionsSupported = async () => {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  const isReplicaSet = Boolean(hello.setName);
+  const isShardedCluster = hello.msg === 'isdbgrid';
+  if (!isReplicaSet && !isShardedCluster) {
+    throw new Error('MongoDB must run as a replica set so that trades can be saved atomically. See "MongoDB replica set" in README.md.');
+  }
+};
+
 module.exports = connectDB;
+module.exports.assertTransactionsSupported = assertTransactionsSupported;
