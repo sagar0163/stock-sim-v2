@@ -5,8 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [2.0.0] - Unreleased
 
 ### Added
+- The Floor, the new home screen: a market map by sector, one-minute price predictions you draw or call up or down, hold-to-trade buttons, and your money shown to scale. Predictions earn points only and are stored in the browser.
 - Price charts, a market news feed with expiring events, achievements, daily and weekly leaderboards, and a fresh start for players below $50,000.
-- Confirmation step for orders; repeated requests with the same `requestId` trade once.
+- Confirmation step for orders typed into the order form (on the Floor, letting go of a held button places the order); repeated requests with the same `requestId` trade once.
 - Automated tests, and `GET /api/health` that reports database problems.
 
 ### Changed

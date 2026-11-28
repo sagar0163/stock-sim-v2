@@ -9,7 +9,7 @@
     "seed": "node scripts/seed.js",
     "fetch-sp500": "node scripts/fetch-sp500.js",
     "admin": "node scripts/admin.js",
-    "lint": "find . -name '*.js' -not -path './node_modules/*' -exec node --check {} \\; && node --check ../frontend/app.js",
+    "lint": "find . -name '*.js' -not -path './node_modules/*' -exec node --check {} \\; && node --check ../frontend/app.js && node --check ../frontend/floor.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {

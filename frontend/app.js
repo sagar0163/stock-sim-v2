@@ -1,4 +1,4 @@
-/* global Vue, io */
+/* global Vue, io, Floor */
 const { createApp, ref, reactive, computed, watch, nextTick, onMounted, h } = Vue;
 
 const money = (value) => {
@@ -80,7 +80,7 @@ const PriceChart = {
 };
 
 const VIEWS = [
-  { id: 'dashboard', label: 'Home', icon: '⌂', primary: true },
+  { id: 'dashboard', label: 'Floor', icon: '◉', primary: true },
   { id: 'market', label: 'Market', icon: '↗', primary: true },
   { id: 'portfolio', label: 'Portfolio', icon: '▦', primary: true },
   { id: 'leaderboard', label: 'Ranks', icon: '♛', primary: true },
@@ -92,7 +92,7 @@ const VIEWS = [
 ];
 
 createApp({
-  components: { SparkLine, PriceChart },
+  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton },
   setup() {
     const token = ref(localStorage.getItem('token'));
     const user = ref(null);
@@ -118,6 +118,8 @@ createApp({
       user.value = null;
       localStorage.removeItem('token');
       trade.symbol = null;
+      Object.assign(stage, { symbol: null, history: [] });
+      wave.value = null;
       portfolio.value = null;
       watchlist.value = [];
       history.items = [];
@@ -205,10 +207,6 @@ createApp({
     const shownCount = ref(60);
     watch(() => [filters.search, filters.sector, filters.sort], () => { shownCount.value = 60; });
     const sectorOptions = computed(() => [...new Set(Object.values(quotes).map((s) => s.sector))].sort());
-    const gainers = computed(() => Object.values(quotes).filter((s) => s.changePercent > 0)
-      .sort((a, b) => b.changePercent - a.changePercent).slice(0, 4));
-    const losers = computed(() => Object.values(quotes).filter((s) => s.changePercent < 0)
-      .sort((a, b) => a.changePercent - b.changePercent).slice(0, 4));
 
     const loadStocks = () => run('stocks', async () => {
       const data = await api('/stocks?limit=600');
@@ -222,9 +220,12 @@ createApp({
         const changed = current && current.price !== update.price;
         const spark = current?.spark || [];
         quotes[update.symbol] = { ...current, ...update, spark: changed ? [...spark, update.price].slice(-30) : spark };
-        if (changed && trade.symbol === update.symbol) {
-          trade.history = [...trade.history, { price: update.price, timestamp: Date.now() }].slice(-360);
+        if (changed) {
+          const point = { price: update.price, timestamp: Date.now() };
+          if (trade.symbol === update.symbol) trade.history = [...trade.history, point].slice(-360);
+          if (stage.symbol === update.symbol) stage.history = [...stage.history, point].slice(-360);
         }
+        predictions.record(update.symbol, update.price);
       }
     };
 
@@ -260,7 +261,7 @@ createApp({
       };
     });
 
-    const PALETTE = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#f472b6', '#fb923c', '#94a3b8'];
+    const PALETTE = ['#ffc247', '#5ee6a0', '#6cc4d6', '#ff9d6b', '#c9d86a', '#e6a1b8', '#7d8c84'];
     const allocation = computed(() => {
       if (!totals.value?.value) return [];
       const top = holdings.value.slice(0, 5).map((p) => ({ label: p.symbol, value: p.currentValue }));
@@ -356,6 +357,72 @@ createApp({
     const loadNews = () => run('news', async () => { news.value = await api('/market/news'); });
     const isRunning = (event) => event.active && new Date(event.endTime) > new Date();
 
+    // ---------- the floor ----------
+    const stage = reactive({ symbol: null, history: [], busy: false });
+    const wave = ref(null);
+    const stagePrices = computed(() => stage.history.map((p) => p.price));
+    const focused = computed(() => quotes[stage.symbol] || null);
+    const heldShares = (symbol) => holdings.value.find((p) => p.symbol === symbol)?.quantity || 0;
+    const mapStocks = computed(() => Floor.pickForMap(Object.values(quotes),
+      new Set([stage.symbol, ...holdings.value.map((p) => p.symbol), ...watchlist.value])));
+    const mapShares = computed(() => Object.fromEntries(holdings.value
+      .map((p) => [p.symbol, totals.value?.value ? p.currentValue / totals.value.value : 0])));
+    const buyMax = computed(() => (focused.value && portfolio.value
+      ? Math.floor((portfolio.value.balance * 0.995) / focused.value.price) : 0));
+
+    const loadStage = async () => {
+      const { symbol } = stage;
+      if (!symbol) return;
+      try {
+        const stock = await api('/stocks/' + encodeURIComponent(symbol));
+        if (stage.symbol === symbol) stage.history = stock.priceHistory.slice(-360);
+      } catch (error) {
+        report(error);
+      }
+    };
+    const focus = (symbol) => {
+      if (!quotes[symbol] || stage.symbol === symbol) return;
+      Object.assign(stage, { symbol, history: [] });
+      loadStage();
+    };
+    // Opens on the player's largest holding, or else the day's biggest mover
+    watch(() => [Boolean(portfolio.value), Object.keys(quotes).length], () => {
+      if (focused.value || !portfolio.value || !Object.keys(quotes).length) return;
+      const mover = Object.values(quotes).sort((a, b) => Math.abs(b.changePercent) - Math.abs(a.changePercent))[0];
+      focus(holdings.value[0]?.symbol && quotes[holdings.value[0].symbol] ? holdings.value[0].symbol : mover.symbol);
+    });
+
+    const predictions = Floor.usePredictions(() => user.value?.id || user.value?._id || null, (call) => {
+      toast(`Your ${call.symbol} prediction scored ${call.score} out of 100`, call.score > 50 ? 'success' : 'info');
+    });
+    const prediction = computed(() => predictions.calls[stage.symbol] || null);
+    const onPredict = (points) => {
+      if (points === null) predictions.dismiss(stage.symbol);
+      else if (!points.length) toast('Draw further to the right to make a prediction');
+      else predictions.start(stage.symbol, stagePrices.value, points);
+    };
+    const lean = (direction) => predictions.lean(stage.symbol, stagePrices.value, direction);
+
+    // Letting go of a held button is the confirmation
+    const holdOrder = async ({ side, symbol, quantity }) => {
+      if (stage.busy) return;
+      stage.busy = true;
+      const requestId = newRequestId();
+      const price = quotes[symbol]?.price;
+      try {
+        await sendOrder({ side, symbol, quantity, requestId });
+      } catch (error) {
+        // After a lost reply or a server fault, offer a retry that cannot trade twice
+        if (!error.silent && !(error.status < 500)) {
+          openTrade(symbol, side, { quantity, review: { price, requestId }, error: error.message });
+        } else {
+          report(error);
+        }
+      } finally {
+        stage.busy = false;
+      }
+    };
+
     // ---------- administrator ----------
     const eventForm = reactive({ title: '', description: '', type: 'neutral', sectors: [], impact: 0, minutes: 60 });
     const createEvent = () => run('admin', async () => {
@@ -371,7 +438,7 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, busy: false, error: '', history: [] });
+    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [] });
     const dialog = ref(null);
     const selected = computed(() => quotes[trade.symbol] || null);
     const held = computed(() => holdings.value.find((p) => p.symbol === trade.symbol)?.quantity || 0);
@@ -388,12 +455,14 @@ createApp({
       }
       return '';
     });
-    watch(() => [trade.side, trade.quantity], () => { trade.review = null; trade.error = ''; });
+    watch(() => [trade.side, trade.quantity], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
 
-    const openTrade = async (symbol, side = 'buy') => {
+    const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: 1, review: null, error: '', history: [] });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [] });
       await nextTick();
+      // Set after the tick, because changing the side or quantity clears a review
+      if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
       if (!dialog.value.open) dialog.value.showModal();
       loadPortfolio();
       try {
@@ -408,7 +477,19 @@ createApp({
     // The request id stays the same for retries of one confirmed order
     const reviewOrder = () => {
       trade.review = { price: selected.value.price, requestId: newRequestId() };
+      trade.unsure = false;
       trade.error = '';
+    };
+    const sendOrder = async ({ side, symbol, quantity, requestId }, onFilled) => {
+      const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId } });
+      user.value.balance = data.balance;
+      onFilled?.();
+      const t = data.transaction;
+      const result = side === 'sell' ? ` (${signedMoney(t.realizedPnl)})` : '';
+      toast(`${side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol} at ${money(t.price)}, total ${money(t.total)}${result}`, 'success');
+      await loadPortfolio();
+      refreshView();
+      loadAwards(true);
     };
     const confirmOrder = async () => {
       if (trade.busy || !trade.review) return;
@@ -416,21 +497,16 @@ createApp({
       trade.error = '';
       const { side, symbol, quantity, review } = trade;
       try {
-        const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId: review.requestId } });
-        user.value.balance = data.balance;
-        // The player may have closed this panel and opened another while waiting
-        if (trade.review === review) closeTrade();
-        const t = data.transaction;
-        const result = side === 'sell' ? ` (${signedMoney(t.realizedPnl)})` : '';
-        toast(`${side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol} at ${money(t.price)}, total ${money(t.total)}${result}`, 'success');
-        await loadPortfolio();
-        refreshView();
-        loadAwards(true);
+        await sendOrder({ side, symbol, quantity, requestId: review.requestId }, () => {
+          // The player may have closed this panel and opened another while waiting
+          if (trade.review === review) closeTrade();
+        });
       } catch (error) {
         if (!error.silent) trade.error = error.message;
         // A refused order starts afresh. After a lost reply or a server fault the id is kept,
         // so that trying again cannot trade twice.
         if (error.status < 500) trade.review = null;
+        else trade.unsure = true;
       } finally {
         trade.busy = false;
       }
@@ -439,7 +515,7 @@ createApp({
     // ---------- navigation ----------
     const views = computed(() => VIEWS.filter((v) => !v.admin || user.value?.role === 'admin'));
     const loaders = {
-      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); },
+      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); },
       market: loadStocks,
       portfolio: loadPortfolio,
       leaderboard: () => loadRanks(),
@@ -489,11 +565,21 @@ createApp({
           if (seen && token.value) refresh();
           seen = true;
         });
-        socket.on('disconnect', () => { connected.value = false; });
+        socket.on('disconnect', () => {
+          connected.value = false;
+          predictions.voidAll();
+        });
         socket.on('market-update', applyUpdate);
         socket.on('market-event', (event) => {
           news.value = [event, ...news.value].slice(0, 20);
-          if (token.value) toast(`News: ${event.title}`);
+          if (event.impact) {
+            wave.value = {
+              id: event._id, up: event.impact > 0,
+              sectors: event.sectors.length ? event.sectors : sectorOptions.value
+            };
+          }
+          // The floor shows headlines itself
+          if (token.value && view.value !== 'dashboard') toast(`News: ${event.title}`);
         });
       }
 
@@ -512,7 +598,9 @@ createApp({
     return {
       token, user, booting, view, views, go, menuOpen, connected, market, loading, toasts,
       auth, submitAuth, logout,
-      filters, stockList, shownCount, sectorOptions, quotes, gainers, losers,
+      filters, stockList, shownCount, sectorOptions, quotes,
+      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, focus,
+      predictions, prediction, onPredict, lean, holdOrder,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters,

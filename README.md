@@ -10,7 +10,9 @@ Virtual stock trading game with real-time market simulation. No real money is in
 
 ## Features
 
-- 📈 Trading with $100,000 of virtual cash, with a price chart and a confirmation step
+- 🫧 The Floor: a live market map by sector, with your holdings ringed and news rippling through it
+- ✏️ Draw where a price will go in the next minute and score it (points only, kept on your device)
+- 📈 Trading with $100,000 of virtual cash: hold to size an order and let go, or type an exact amount and confirm
 - 📊 Live prices every 5 seconds, simulated by default or from Finnhub with an API key
 - 📰 Market news that moves sectors and expires
 - 💼 Portfolio value, daily and total profit and loss, and allocation
