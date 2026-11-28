@@ -2,6 +2,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const Stock = require('../models/Stock');
 const connectDB = require('../config/db');
+const { normalizeSector } = require('../config/game');
 const fs = require('fs');
 const path = require('path');
 
@@ -9,20 +10,12 @@ const seedDB = async () => {
   try {
     await connectDB();
     
-    // Clear existing stocks
-    await Stock.deleteMany({});
-    console.log('🗑️  Cleared existing stocks');
-
+    // Use the fetched S&P 500 list if present, otherwise the bundled default stocks
     const sp500Path = path.join(__dirname, '../data/sp500.json');
-    let STOCKS = [];
-    if (fs.existsSync(sp500Path)) {
-      STOCKS = JSON.parse(fs.readFileSync(sp500Path, 'utf8'));
-    } else {
-      console.warn('⚠️ sp500.json not found, falling back to basic stocks');
-      STOCKS = [
-        { symbol: 'AAPL', name: 'Apple Inc.', price: 178.50, sector: 'Technology', marketCap: '2.8T', description: 'Consumer electronics and software company' }
-      ];
-    }
+    const defaultPath = path.join(__dirname, '../seed-data/default-stocks.json');
+    const sourcePath = fs.existsSync(sp500Path) ? sp500Path : defaultPath;
+    const STOCKS = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
+    console.log(`Loading stocks from ${path.relative(process.cwd(), sourcePath)}`);
 
     // Add new stocks with initial history
     const stocksWithHistory = STOCKS.map(s => {
@@ -31,7 +24,7 @@ const seedDB = async () => {
       return {
         symbol: s.symbol,
         name: s.name,
-        sector: s.sector || 'Unknown',
+        sector: normalizeSector(s.sector),
         marketCap: s.marketCap || 'Unknown',
         description: s.description || s.name,
         price: basePrice,
@@ -43,6 +36,11 @@ const seedDB = async () => {
       };
     });
 
+    // Validate everything first so that bad data never leaves the market empty
+    await Promise.all(stocksWithHistory.map(s => new Stock(s).validate()));
+
+    await Stock.deleteMany({});
+    console.log('🗑️  Cleared existing stocks');
     await Stock.insertMany(stocksWithHistory);
     console.log(`✅ Successfully seeded ${STOCKS.length} stocks!`);
     

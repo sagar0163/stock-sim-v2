@@ -15,7 +15,7 @@ services:
     environment:
       - PORT=3000
       - MONGODB_URI=mongodb://mongodb:27017/stockgame
-      - JWT_SECRET=stockgame_secret_key_2024
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in your shell or in a .env file next to docker-compose.yml}
     depends_on:
       - mongodb
     volumes:

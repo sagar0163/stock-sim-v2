@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { STARTING_BALANCE } = require('../config/game');
 
 const portfolioItemSchema = new mongoose.Schema({
   symbol: { type: String, required: true },
@@ -28,9 +29,14 @@ const userSchema = new mongoose.Schema({
     required: true,
     minlength: 6
   },
+  role: {
+    type: String,
+    enum: ['player', 'admin'],
+    default: 'player'
+  },
   balance: {
     type: Number,
-    default: 100000 // $100,000 starting balance
+    default: STARTING_BALANCE
   },
   portfolio: [portfolioItemSchema],
   watchlist: [{

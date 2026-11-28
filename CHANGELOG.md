@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Security
+- Creating and ending market events requires the administrator role.
+- Removed the JWT secret from `docker-compose.yml` and `.env.example`; the previously published values are refused.
+
+### Fixed
+- Web UI failed at startup because `addToWatchlist` was undefined.
+- Market screen was missing from the navigation.
+- Balance, watchlist and history did not load after reload or sign-in.
+- Total P&L was wrong (a new player showed -100,000).
+- `/api/stocks/movers` was unreachable.
+- Admin script had a syntax error.
+- S&P 500 fetch read the wrong column, and seeding could leave the market empty.
+
 ## [1.0.0] - 2026-02-22
 
 ### Added

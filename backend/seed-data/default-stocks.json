@@ -1,0 +1,22 @@
+[
+  {"symbol": "AAPL", "name": "Apple Inc.", "price": 178.5, "sector": "Technology"},
+  {"symbol": "GOOGL", "name": "Alphabet Inc.", "price": 141.25, "sector": "Technology"},
+  {"symbol": "MSFT", "name": "Microsoft Corp.", "price": 378.9, "sector": "Technology"},
+  {"symbol": "AMZN", "name": "Amazon.com Inc.", "price": 178.25, "sector": "Retail"},
+  {"symbol": "TSLA", "name": "Tesla Inc.", "price": 248.5, "sector": "Automotive"},
+  {"symbol": "NVDA", "name": "NVIDIA Corp.", "price": 875.3, "sector": "Technology"},
+  {"symbol": "META", "name": "Meta Platforms Inc.", "price": 505.75, "sector": "Technology"},
+  {"symbol": "JPM", "name": "JPMorgan Chase & Co.", "price": 198.4, "sector": "Finance"},
+  {"symbol": "V", "name": "Visa Inc.", "price": 279.6, "sector": "Finance"},
+  {"symbol": "WMT", "name": "Walmart Inc.", "price": 165.8, "sector": "Retail"},
+  {"symbol": "JNJ", "name": "Johnson & Johnson", "price": 156.25, "sector": "Healthcare"},
+  {"symbol": "UNH", "name": "UnitedHealth Group Inc.", "price": 527.9, "sector": "Healthcare"},
+  {"symbol": "HD", "name": "The Home Depot Inc.", "price": 345.6, "sector": "Retail"},
+  {"symbol": "XOM", "name": "Exxon Mobil Corp.", "price": 112.4, "sector": "Energy"},
+  {"symbol": "CVX", "name": "Chevron Corp.", "price": 155.2, "sector": "Energy"},
+  {"symbol": "DIS", "name": "The Walt Disney Co.", "price": 112.3, "sector": "Entertainment"},
+  {"symbol": "NFLX", "name": "Netflix Inc.", "price": 628.9, "sector": "Entertainment"},
+  {"symbol": "F", "name": "Ford Motor Co.", "price": 12.4, "sector": "Automotive"},
+  {"symbol": "VZ", "name": "Verizon Communications Inc.", "price": 41.3, "sector": "Telecom"},
+  {"symbol": "T", "name": "AT&T Inc.", "price": 17.6, "sector": "Telecom"}
+]

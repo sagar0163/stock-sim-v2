@@ -94,6 +94,10 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
                         Dashboard
                     </button>
+                    <button @click="currentView = 'market'" :class="currentView === 'market' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                        Market
+                    </button>
                     <button @click="currentView = 'transactions'" :class="currentView === 'transactions' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
                         History
@@ -389,7 +393,7 @@
     </div>
 
     <script>
-        const { createApp, ref, computed, onMounted } = Vue;
+        const { createApp, ref, computed, watch, onMounted } = Vue;
         
         createApp({
             setup() {
@@ -493,10 +497,30 @@
                     transactions.value = data.transactions || [];
                 };
                 
+                // Adds an exact symbol straight away, otherwise lists matches to pick from
+                const addToWatchlist = async () => {
+                    const query = watchlistSearch.value.trim();
+                    if (!query) return;
+                    try {
+                        const res = await fetch(API + '/stocks/search/' + encodeURIComponent(query));
+                        const matches = await res.json();
+                        if (!res.ok) throw new Error(matches.message);
+                        const exact = matches.find(s => s.symbol === query.toUpperCase());
+                        if (exact) return addWatchlistStock(exact.symbol);
+                        watchlistSearchResults.value = matches;
+                        if (!matches.length) alert('No matching stock');
+                    } catch (e) {
+                        alert(e.message);
+                    }
+                };
+                
                 const addWatchlistStock = async (symbol) => {
                     try {
-                        await fetch(API + '/watchlist/' + symbol, { method: 'POST', headers: { Authorization: `Bearer ${token.value}` } });
+                        const res = await fetch(API + '/watchlist/' + symbol, { method: 'POST', headers: { Authorization: `Bearer ${token.value}` } });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.message);
                         watchlistSearch.value = '';
+                        watchlistSearchResults.value = [];
                         loadWatchlist();
                     } catch(e) {
                         alert(e.message);
@@ -526,7 +550,8 @@
                 };
                 
                 const openTradeModal = (stock) => {
-                    selectedStock.value = stock;
+                    // Portfolio rows carry currentPrice instead of price
+                    selectedStock.value = { ...stock, price: stock.price ?? stock.currentPrice };
                     tradeQuantity.value = 1;
                     showTradeModal.value = true;
                 };
@@ -567,10 +592,29 @@
                     }
                 };
                 
+                // The saved token only proves identity; fetch the account to show the balance
+                const loadUser = async () => {
+                    const res = await fetch(API + '/auth/me', { headers: { Authorization: `Bearer ${token.value}` } });
+                    if (!res.ok) return logout();
+                    user.value = await res.json();
+                };
+                
+                // Refresh a screen's data each time it is opened
+                const viewLoaders = {
+                    dashboard: loadPortfolio,
+                    market: loadStocks,
+                    portfolio: loadPortfolio,
+                    watchlist: loadWatchlist,
+                    transactions: loadTransactions,
+                    leaderboard: loadLeaderboard
+                };
+                watch(currentView, (view) => viewLoaders[view]?.());
+                
                 // Socket.IO for real-time updates
                 onMounted(async () => {
                     if (token.value) {
                         isAuthenticated.value = true;
+                        loadUser();
                         loadPortfolio();
                         loadLeaderboard();
                         loadWatchlist();

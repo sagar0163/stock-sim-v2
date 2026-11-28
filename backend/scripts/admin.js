@@ -2,6 +2,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const Stock = require('../models/Stock');
+const User = require('../models/User');
 
 const commands = {
   'list': async () => {
@@ -10,7 +11,7 @@ const commands = {
     console.log('='.repeat(60));
     stocks.forEach(s => {
       const change = s.changePercent >= 0 ? '+' : '';
-      console.log(`${s.symbol:8} $${s.price.toFixed(2):8} ${change}${s.changePercent}%  ${s.sector}`);
+      console.log(`${s.symbol.padEnd(8)} $${s.price.toFixed(2).padEnd(10)} ${change}${s.changePercent}%  ${s.sector}`);
     });
     console.log('='.repeat(60));
   },
@@ -36,6 +37,16 @@ const commands = {
     console.log('📈 Market boom! All prices up 20%');
   },
   
+  'promote': async (email) => {
+    const result = await User.updateOne({ email: email.toLowerCase() }, { role: 'admin' });
+    if (result.matchedCount === 0) {
+      console.error(`❌ No user with email ${email}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`✅ ${email} is now an administrator`);
+  },
+  
   'sector': async (sector, change) => {
     await Stock.updateMany({ sector }, { $mul: { price: 1 + change } });
     console.log(`✅ ${sector} sector adjusted by ${change * 100}%`);
@@ -55,6 +66,10 @@ const run = async () => {
     } else if (cmd === 'sector') {
       console.log('Usage: node admin.js sector <sector_name> <change_percent>');
       console.log('Example: node admin.js sector Technology 0.1');
+    } else if (cmd === 'promote' && arg1) {
+      await commands[cmd](arg1);
+    } else if (cmd === 'promote') {
+      console.log('Usage: node admin.js promote <email>');
     } else {
       await commands[cmd]();
     }
@@ -65,9 +80,10 @@ const run = async () => {
     console.log('  node admin.js crash         - Crash market (-20%)');
     console.log('  node admin.js boom          - Boom market (+20%)');
     console.log('  node admin.js sector <s> <c> - Adjust sector by %');
+    console.log('  node admin.js promote <email> - Make a user an administrator');
   }
   
-  process.exit(0);
+  process.exit();
 };
 
 run();

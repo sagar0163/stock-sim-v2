@@ -41,7 +41,11 @@ cd stock-sim-v2
 cd backend
 npm install
 cp .env.example .env
-# Edit .env with your MongoDB URI
+# Edit .env: set your MongoDB URI and JWT_SECRET (openssl rand -hex 32)
+
+# Load stocks (20 defaults). This replaces any stocks already in the database.
+# For the S&P 500 instead, run `npm run fetch-sp500` first.
+npm run seed
 
 # Start backend
 npm run dev
@@ -57,6 +61,23 @@ npm run dev
 # Or serve it:
 cd frontend
 npx serve .
+```
+
+### Docker
+
+```bash
+export JWT_SECRET=$(openssl rand -hex 32)
+docker-compose up -d
+docker-compose exec backend npm run seed
+```
+
+### Administrators
+
+Only administrators can create or end market events. Register in the app, then:
+
+```bash
+cd backend
+npm run admin -- promote you@example.com
 ```
 
 ## API Endpoints
@@ -81,7 +102,14 @@ npx serve .
 
 ## Default Stocks
 
-20 popular stocks including AAPL, GOOGL, MSFT, AMZN, TSLA, and more.
+20 popular stocks including AAPL, GOOGL, MSFT, AMZN, TSLA, and more, with illustrative starting prices.
+
+## Documentation
+
+- [Business requirements](docs/BRD.md): scope, requirements, known defects and roadmap
+- [Specification](SPEC.md)
+- [API reference](API.md)
+- [Changelog](CHANGELOG.md)
 
 ## License
 

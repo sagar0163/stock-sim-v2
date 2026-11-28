@@ -129,6 +129,27 @@ GET /api/market/events
 Response: [...]
 ```
 
+#### Create Market Event (administrator)
+```
+POST /api/market/events
+Headers: Authorization: Bearer <token>
+Body: { title, description, type, sectors, impact, duration }
+Response: the created event (403 for non-administrators)
+```
+
+#### End Market Event (administrator)
+```
+DELETE /api/market/events/:id
+Headers: Authorization: Bearer <token>
+Response: { message } (403 for non-administrators)
+```
+
+#### Get Top Movers
+```
+GET /api/stocks/movers
+Response: { gainers: [...], losers: [...] }
+```
+
 #### Get Market Stats
 ```
 GET /api/market/stats
