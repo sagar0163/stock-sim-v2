@@ -1,0 +1,127 @@
+const User = require('../models/User');
+const Stock = require('../models/Stock');
+const Snapshot = require('../models/Snapshot');
+const { STARTING_BALANCE } = require('../config/game');
+const { roundMoney, percent } = require('../utils/money');
+
+const CACHE_MS = 10000;
+
+const dayKey = (date = new Date()) => date.toISOString().slice(0, 10);
+
+// Weeks start on Monday (UTC)
+const weekStartKey = (now = new Date()) => {
+  const monday = new Date(now);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return dayKey(monday);
+};
+
+const loadPrices = async (symbols) => {
+  const filter = symbols ? { symbol: { $in: symbols } } : {};
+  const stocks = await Stock.find(filter, 'symbol price changePercent sector').lean();
+  return new Map(stocks.map((s) => [s.symbol, s]));
+};
+
+const totalValue = (user, prices) => roundMoney(user.portfolio.reduce(
+  (sum, item) => sum + (prices.get(item.symbol)?.price ?? item.avgPrice) * item.quantity,
+  user.balance
+));
+
+// The value a player had when the period began. New players began with the starting cash.
+const baselineFor = (snapshots, userId, fromKey) => {
+  const list = snapshots.get(String(userId));
+  const first = list?.find((s) => s.date >= fromKey);
+  return first ? first.value : null;
+};
+
+// Records today's opening value for every player who does not have one yet
+const recordSnapshots = async () => {
+  const date = dayKey();
+  const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
+  const users = (await User.find({}, 'balance portfolio').lean()).filter((u) => !have.has(String(u._id)));
+  if (!users.length) return 0;
+
+  const prices = await loadPrices();
+  await Snapshot.bulkWrite(users.map((user) => ({
+    updateOne: {
+      filter: { userId: user._id, date },
+      update: { $setOnInsert: { value: totalValue(user, prices) } },
+      upsert: true
+    }
+  })), { ordered: false });
+  return users.length;
+};
+
+const todaysBaseline = async (userId, value) => {
+  const snapshot = await Snapshot.findOneAndUpdate(
+    { userId, date: dayKey() },
+    { $setOnInsert: { value } },
+    { upsert: true, new: true }
+  ).lean();
+  return snapshot.value;
+};
+
+const computeStandings = async () => {
+  await recordSnapshots();
+  const weekKey = weekStartKey();
+  const [users, prices, history] = await Promise.all([
+    User.find({}, 'username balance portfolio resets createdAt').lean(),
+    loadPrices(),
+    Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
+  ]);
+
+  const snapshots = new Map();
+  for (const s of history) {
+    const key = String(s.userId);
+    if (!snapshots.has(key)) snapshots.set(key, []);
+    snapshots.get(key).push(s);
+  }
+
+  return users.map((user) => {
+    const value = totalValue(user, prices);
+    const entry = {
+      userId: String(user._id),
+      username: user.username,
+      portfolioValue: value,
+      holdings: user.portfolio.length,
+      resets: user.resets || 0,
+      memberSince: user.createdAt
+    };
+    const baselines = {
+      all: STARTING_BALANCE,
+      daily: baselineFor(snapshots, user._id, dayKey()) ?? value,
+      weekly: baselineFor(snapshots, user._id, weekKey) ?? value
+    };
+    entry.periods = Object.fromEntries(Object.entries(baselines).map(([period, base]) => {
+      const pnl = roundMoney(value - base);
+      return [period, { pnl, pnlPercent: percent(pnl, base) }];
+    }));
+    return entry;
+  });
+};
+
+let cache = null;
+
+const getStandings = () => {
+  if (!cache || Date.now() - cache.at > CACHE_MS) {
+    const promise = computeStandings();
+    cache = { at: Date.now(), promise };
+    promise.catch(() => { cache = null; });
+  }
+  return cache.promise;
+};
+
+// Call when the list of players changes
+const clearCache = () => { cache = null; };
+
+// All-time ranks by total value; daily and weekly rank by percentage gained in the period
+const rank = (standings, period) => [...standings]
+  .sort((a, b) => (period === 'all'
+    ? b.portfolioValue - a.portfolioValue
+    : b.periods[period].pnlPercent - a.periods[period].pnlPercent)
+    || a.memberSince - b.memberSince)
+  .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));
+
+module.exports = {
+  getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue,
+  clearCache, dayKey, weekStartKey
+};

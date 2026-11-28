@@ -1,61 +1,56 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Transaction = require('../models/Transaction');
 const { auth } = require('../middleware/auth');
+const { asyncHandler } = require('../utils/errors');
+const { roundMoney } = require('../utils/money');
+const validate = require('../utils/validate');
 
 // Get user's transactions
-router.get('/', auth, async (req, res) => {
-  try {
-    const { type, symbol, page = 1, limit = 20 } = req.query;
-    
-    let query = { userId: req.user.id };
-    
-    if (type) {
-      query.type = type;
-    }
-    
-    if (symbol) {
-      query.symbol = symbol.toUpperCase();
-    }
-    
-    const transactions = await Transaction.find(query)
-      .sort({ timestamp: -1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
-    
-    const total = await Transaction.countDocuments(query);
-    
-    res.json({
-      transactions,
-      totalPages: Math.ceil(total / limit),
-      currentPage: page,
-      total
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.get('/', auth, asyncHandler(async (req, res) => {
+  const page = validate.integer(req.query.page, 'page', { min: 1, max: 100000, fallback: 1 });
+  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 500, fallback: 20 });
+  const type = validate.oneOf(req.query.type, 'type', ['buy', 'sell']);
+  const symbol = req.query.symbol ? validate.symbol(req.query.symbol) : undefined;
+  const from = validate.date(req.query.from, 'from');
+  const to = validate.date(req.query.to, 'to');
+
+  const query = { userId: req.user.id };
+  if (type) query.type = type;
+  if (symbol) query.symbol = symbol;
+  if (from || to) {
+    query.timestamp = {};
+    if (from) query.timestamp.$gte = from;
+    // A plain date such as 2026-01-31 includes the whole of that day
+    if (to) query.timestamp.$lt = new Date(to.getTime() + (req.query.to.length === 10 ? 86400000 : 1));
   }
-});
+
+  const [transactions, total] = await Promise.all([
+    Transaction.find(query, '-requestId').sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    Transaction.countDocuments(query)
+  ]);
+
+  res.json({ transactions, total, totalPages: Math.ceil(total / limit), currentPage: page });
+}));
 
 // Get transaction summary
-router.get('/summary', auth, async (req, res) => {
-  try {
-    const transactions = await Transaction.find({ userId: req.user.id });
-    
-    const buys = transactions.filter(t => t.type === 'buy');
-    const sells = transactions.filter(t => t.type === 'sell');
-    
-    const totalBought = buys.reduce((sum, t) => sum + t.total, 0);
-    const totalSold = sells.reduce((sum, t) => sum + t.total, 0);
-    
-    res.json({
-      totalTransactions: transactions.length,
-      totalBought: totalBought.toFixed(2),
-      totalSold: totalSold.toFixed(2),
-      netInvestment: (totalBought - totalSold).toFixed(2)
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/summary', auth, asyncHandler(async (req, res) => {
+  const groups = await Transaction.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(req.user.id) } },
+    { $group: { _id: '$type', count: { $sum: 1 }, total: { $sum: '$total' }, realized: { $sum: '$realizedPnl' } } }
+  ]);
+  const find = (type) => groups.find((g) => g._id === type) || { count: 0, total: 0, realized: 0 };
+  const buys = find('buy');
+  const sells = find('sell');
+
+  res.json({
+    totalTransactions: buys.count + sells.count,
+    totalBought: roundMoney(buys.total),
+    totalSold: roundMoney(sells.total),
+    netInvestment: roundMoney(buys.total - sells.total),
+    realizedPnl: roundMoney(sells.realized)
+  });
+}));
 
 module.exports = router;

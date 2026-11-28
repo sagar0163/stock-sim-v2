@@ -42,7 +42,13 @@ const userSchema = new mongoose.Schema({
   watchlist: [{
     type: String
   }],
-  totalInvested: {
+  achievements: [{
+    _id: false,
+    id: { type: String, required: true },
+    earnedAt: { type: Date, default: Date.now }
+  }],
+  // Times the player has started again
+  resets: {
     type: Number,
     default: 0
   },
@@ -62,30 +68,6 @@ userSchema.pre('save', async function(next) {
 // Compare password method
 userSchema.methods.comparePassword = async function(candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
-};
-
-// Calculate portfolio value
-userSchema.methods.getPortfolioValue = function(stockPrices) {
-  let portfolioValue = 0;
-  for (const item of this.portfolio) {
-    const price = stockPrices[item.symbol] || item.avgPrice;
-    portfolioValue += price * item.quantity;
-  }
-  return portfolioValue + this.balance;
-};
-
-// Get total P&L
-userSchema.methods.getTotalPnL = function(stockPrices) {
-  let portfolioValue = 0;
-  let totalCost = 0;
-  
-  for (const item of this.portfolio) {
-    const currentPrice = stockPrices[item.symbol] || item.avgPrice;
-    portfolioValue += currentPrice * item.quantity;
-    totalCost += item.avgPrice * item.quantity;
-  }
-  
-  return (portfolioValue + this.balance) - (totalCost + 100000);
 };
 
 module.exports = mongoose.model('User', userSchema);

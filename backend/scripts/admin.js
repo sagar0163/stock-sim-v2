@@ -4,6 +4,13 @@ const connectDB = require('../config/db');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
 
+// Changes prices and keeps the day's change figures in step, to whole cents
+const scalePrices = (filter, factor) => Stock.updateMany(filter, [
+  { $set: { previousPrice: '$price', price: { $max: [0.01, { $round: [{ $multiply: ['$price', factor] }, 2] }] } } },
+  { $set: { change: { $round: [{ $subtract: ['$price', '$dayOpen'] }, 2] } } },
+  { $set: { changePercent: { $cond: [{ $gt: ['$dayOpen', 0] }, { $round: [{ $multiply: [{ $divide: ['$change', '$dayOpen'] }, 100] }, 2] }, 0] } } }
+]);
+
 const commands = {
   'list': async () => {
     const stocks = await Stock.find({}, 'symbol name price changePercent sector');
@@ -17,9 +24,10 @@ const commands = {
   },
   
   'reset': async () => {
-    await Stock.updateMany({}, { 
-      price: 100, 
+    await Stock.updateMany({}, {
+      price: 100,
       previousPrice: 100,
+      dayOpen: 100,
       change: 0,
       changePercent: 0,
       priceHistory: []
@@ -28,12 +36,12 @@ const commands = {
   },
   
   'crash': async () => {
-    await Stock.updateMany({}, { $mul: { price: 0.8 } });
+    await scalePrices({}, 0.8);
     console.log('📉 Market crashed! All prices down 20%');
   },
   
   'boom': async () => {
-    await Stock.updateMany({}, { $mul: { price: 1.2 } });
+    await scalePrices({}, 1.2);
     console.log('📈 Market boom! All prices up 20%');
   },
   
@@ -48,7 +56,7 @@ const commands = {
   },
   
   'sector': async (sector, change) => {
-    await Stock.updateMany({ sector }, { $mul: { price: 1 + change } });
+    await scalePrices({ sector }, 1 + change);
     console.log(`✅ ${sector} sector adjusted by ${change * 100}%`);
   }
 };

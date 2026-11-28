@@ -2,115 +2,82 @@ const express = require('express');
 const router = express.Router();
 const MarketEvent = require('../models/MarketEvent');
 const Stock = require('../models/Stock');
+const marketSimulator = require('../services/marketSimulator');
 const { auth, requireAdmin } = require('../middleware/auth');
+const { SECTORS, MARKET } = require('../config/game');
+const { HttpError, asyncHandler } = require('../utils/errors');
+const { roundMoney } = require('../utils/money');
+const validate = require('../utils/validate');
+
+const MIN_DURATION = 60 * 1000;
+const MAX_DURATION = 7 * 24 * 60 * 60 * 1000;
+
+const running = () => ({ active: true, endTime: { $gt: new Date() } });
+
+// Where prices come from, so that the app can say so
+router.get('/status', (req, res) => {
+  res.json({ mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS });
+});
 
 // Get active market events
-router.get('/events', async (req, res) => {
-  try {
-    const events = await MarketEvent.find({ active: true }).sort({ startTime: -1 });
-    res.json(events);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/events', asyncHandler(async (req, res) => {
+  res.json(await MarketEvent.find(running()).sort({ startTime: -1 }).limit(50).lean());
+}));
+
+// Latest news, including events that have ended
+router.get('/news', asyncHandler(async (req, res) => {
+  res.json(await MarketEvent.find({}).sort({ startTime: -1 }).limit(20).lean());
+}));
 
 // Create market event (admin only)
-router.post('/events', auth, requireAdmin, async (req, res) => {
-  try {
-    const { title, description, type, sectors, impact, duration } = req.body;
-    
-    if (typeof title !== 'string' || !title.trim()) {
-      return res.status(400).json({ message: 'Invalid title' });
-    }
-    if (typeof description !== 'string') {
-      return res.status(400).json({ message: 'Invalid description' });
-    }
-    if (typeof type !== 'string') {
-      return res.status(400).json({ message: 'Invalid type' });
-    }
-    if (impact !== undefined && (typeof impact !== 'number' || isNaN(impact))) {
-      return res.status(400).json({ message: 'Invalid impact' });
-    }
-    if (duration !== undefined && (typeof duration !== 'number' || isNaN(duration))) {
-      return res.status(400).json({ message: 'Invalid duration' });
-    }
-    if (sectors !== undefined && !Array.isArray(sectors)) {
-      return res.status(400).json({ message: 'Invalid sectors' });
-    }
-    
-    const event = new MarketEvent({
-      title,
-      description,
-      type,
-      sectors,
-      impact,
-      endTime: new Date(Date.now() + (duration || 3600000)) // 1 hour default
-    });
-    
-    await event.save();
-    
-    // Apply impact to stocks
-    if (sectors && impact) {
-      await Stock.updateMany(
-        { sector: { $in: sectors } },
-        { $mul: { price: 1 + (impact / 100) } }
-      );
-    }
-    
-    res.status(201).json(event);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.post('/events', auth, requireAdmin, asyncHandler(async (req, res) => {
+  const { sectors = [], impact = 0, duration = 60 * 60 * 1000 } = req.body;
+  const title = validate.text(req.body.title, 'Title', { max: 120 });
+  const description = validate.text(req.body.description, 'Description', { max: 500 });
+  const type = validate.oneOf(req.body.type, 'type', ['positive', 'negative', 'neutral'], 'neutral');
+
+  if (!Array.isArray(sectors) || sectors.some((s) => !SECTORS.includes(s))) {
+    throw new HttpError(400, 'sectors must be a list of known sectors');
   }
-});
+  if (typeof impact !== 'number' || !Number.isFinite(impact) || Math.abs(impact) > 20) {
+    throw new HttpError(400, 'impact must be a number from -20 to 20');
+  }
+  if (!Number.isInteger(duration) || duration < MIN_DURATION || duration > MAX_DURATION) {
+    throw new HttpError(400, 'duration must be from 1 minute to 7 days, in milliseconds');
+  }
+
+  const event = await marketSimulator.createEvent({
+    title, description, type, impact, sectors: [...new Set(sectors)], durationMs: duration
+  });
+  res.status(201).json(event);
+}));
 
 // End event (admin only)
-router.delete('/events/:id', auth, requireAdmin, async (req, res) => {
-  try {
-    const event = await MarketEvent.findById(req.params.id);
-    if (!event) {
-      return res.status(404).json({ message: 'Event not found' });
-    }
-    
-    event.active = false;
-    await event.save();
-    
-    res.json({ message: 'Event ended' });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.delete('/events/:id', auth, requireAdmin, asyncHandler(async (req, res) => {
+  const event = await MarketEvent.findByIdAndUpdate(
+    validate.objectId(req.params.id),
+    { active: false, endTime: new Date() }
+  );
+  if (!event) {
+    throw new HttpError(404, 'Event not found');
   }
-});
+  res.json({ message: 'Event ended' });
+}));
 
 // Get market stats
-router.get('/stats', async (req, res) => {
-  try {
-    const stocks = await Stock.find({});
-    
-    const totalStocks = stocks.length;
-    const avgChange = stocks.reduce((sum, s) => sum + parseFloat(s.changePercent), 0) / totalStocks;
-    
-    const sectors = {};
-    stocks.forEach(s => {
-      if (!sectors[s.sector]) {
-        sectors[s.sector] = { count: 0, avgChange: 0, changes: [] };
-      }
-      sectors[s.sector].count++;
-      sectors[s.sector].changes.push(parseFloat(s.changePercent));
-    });
-    
-    Object.keys(sectors).forEach(sector => {
-      const changes = sectors[sector].changes;
-      sectors[sector].avgChange = changes.reduce((a, b) => a + b, 0) / changes.length;
-      delete sectors[sector].changes;
-    });
-    
-    res.json({
-      totalStocks,
-      marketChange: avgChange.toFixed(2),
-      sectors
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/stats', asyncHandler(async (req, res) => {
+  const groups = await Stock.aggregate([
+    { $group: { _id: '$sector', count: { $sum: 1 }, total: { $sum: '$changePercent' } } },
+    { $sort: { _id: 1 } }
+  ]);
+  const totalStocks = groups.reduce((sum, g) => sum + g.count, 0);
+  const totalChange = groups.reduce((sum, g) => sum + g.total, 0);
+
+  res.json({
+    totalStocks,
+    marketChange: totalStocks ? roundMoney(totalChange / totalStocks) : 0,
+    sectors: Object.fromEntries(groups.map((g) => [g._id, { count: g.count, avgChange: roundMoney(g.total / g.count) }]))
+  });
+}));
 
 module.exports = router;

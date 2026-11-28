@@ -1,652 +1,427 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Stock Sim - Virtual Trading Game</title>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/vue-router@4/dist/vue-router.global.js"></script>
-    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#0ea5e9',
-                        success: '#10b981',
-                        danger: '#ef4444',
-                        dark: '#0f172a',
-                        surface: '#1e293b',
-                        card: '#334155'
-                    },
-                    fontFamily: { sans: ['Inter', 'sans-serif'] }
-                }
-            }
-        }
-    </script>
-    <style>
-        body { background: #0f172a; color: #f1f5f9; }
-        .glass { background: rgba(30, 41, 59, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
-        .price-up { color: #10b981; }
-        .price-down { color: #ef4444; }
-        .card-hover { transition: all 0.2s; }
-        .card-hover:hover { transform: translateY(-2px); background: #3b4a63; }
-        ::-webkit-scrollbar { width: 6px; }
-        ::-webkit-scrollbar-track { background: #1e293b; }
-        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="A virtual stock trading game. No real money.">
+  <title>Stock Sim - Virtual Trading Game</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230ea5e9'/><path d='M6 22l7-7 5 4 8-10' fill='none' stroke='white' stroke-width='3'/></svg>">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div id="app">
-        <!-- Login Screen -->
-        <div v-if="!isAuthenticated" class="min-h-screen flex items-center justify-center">
-            <div class="glass rounded-2xl p-8 w-full max-w-md">
-                <div class="text-center mb-8">
-                    <div class="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-4">
-                        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                    </div>
-                    <h1 class="text-2xl font-bold">Stock Sim</h1>
-                    <p class="text-slate-400">Virtual Trading Game</p>
-                </div>
-                
-                <form @submit.prevent="handleLogin" class="space-y-4">
-                    <div v-if="isRegister" class="space-y-4">
-                        <input v-model="registerForm.username" type="text" placeholder="Username" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                        <input v-model="registerForm.email" type="email" placeholder="Email" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                        <input v-model="registerForm.password" type="password" placeholder="Password" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                    </div>
-                    <div v-else class="space-y-4">
-                        <input v-model="loginForm.email" type="email" placeholder="Email" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                        <input v-model="loginForm.password" type="password" placeholder="Password" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                    </div>
-                    
-                    <button type="submit" class="w-full bg-primary hover:bg-sky-500 text-white font-semibold py-3 rounded-xl transition">
-                        {{ isRegister ? 'Create Account' : 'Login' }}
-                    </button>
-                </form>
-                
-                <p class="text-center mt-4 text-slate-400">
-                    {{ isRegister ? 'Already have account?' : "Don't have account?" }}
-                    <button @click="isRegister = !isRegister" class="text-primary hover:underline ml-1">
-                        {{ isRegister ? 'Login' : 'Register' }}
-                    </button>
-                </p>
+<div id="app" v-cloak>
+
+  <div v-if="booting" class="centre"><p class="muted" role="status">Loading your account…</p></div>
+
+  <!-- Sign in -->
+  <main v-else-if="!user" class="centre">
+    <section class="card auth">
+      <div class="logo" aria-hidden="true">↗</div>
+      <h1>Stock Sim</h1>
+      <p class="muted">Practise trading with $100,000 of virtual cash.</p>
+
+      <form @submit.prevent="submitAuth" novalidate>
+        <label v-if="auth.register">Username
+          <input v-model="auth.username" name="username" autocomplete="username" maxlength="20" required>
+        </label>
+        <label>Email
+          <input v-model="auth.email" name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>Password
+          <input v-model="auth.password" name="password" type="password" :autocomplete="auth.register ? 'new-password' : 'current-password'" required>
+          <small v-if="auth.register" class="muted">At least 8 characters</small>
+        </label>
+        <p v-if="auth.error" class="error" role="alert">{{ auth.error }}</p>
+        <button class="btn primary block" :disabled="auth.busy">{{ auth.busy ? 'Please wait…' : auth.register ? 'Create account' : 'Sign in' }}</button>
+      </form>
+
+      <p class="muted">
+        {{ auth.register ? 'Already have an account?' : 'New here?' }}
+        <button type="button" class="link" @click="auth.register = !auth.register; auth.error = ''">{{ auth.register ? 'Sign in' : 'Create an account' }}</button>
+      </p>
+      <p class="disclaimer">A game only. No real money, and nothing here is investment advice.</p>
+    </section>
+  </main>
+
+  <!-- App -->
+  <div v-else class="shell">
+    <a class="skip" href="#content" @click.prevent="$refs.content.focus()">Skip to content</a>
+
+    <aside class="sidebar">
+      <div class="brand"><span class="logo small" aria-hidden="true">↗</span> Stock Sim</div>
+      <nav aria-label="Main">
+        <button v-for="v in views" :key="v.id" :class="['nav', { active: view === v.id }]" :aria-current="view === v.id ? 'page' : null" @click="go(v.id)">
+          <span aria-hidden="true">{{ v.icon }}</span>{{ v.label }}
+        </button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="muted">{{ user.username }}</div>
+        <button class="btn block" @click="logout">Sign out</button>
+      </div>
+    </aside>
+
+    <div class="page">
+      <header class="topbar">
+        <div class="pills">
+          <span class="pill" :class="connected ? 'ok' : 'warn'" role="status">{{ connected ? '● Live updates' : '○ Reconnecting…' }}</span>
+          <span class="pill">{{ market.mode === 'live' ? 'Market prices' : 'Simulated prices' }}</span>
+        </div>
+        <div class="cash"><span class="muted">Cash</span> <strong>{{ money(portfolio ? portfolio.balance : user.balance) }}</strong></div>
+      </header>
+
+      <main id="content" ref="content" tabindex="-1">
+
+        <!-- Dashboard -->
+        <section v-if="view === 'dashboard'">
+          <h2>Dashboard</h2>
+          <div v-if="totals" class="hero card">
+            <div class="muted">Portfolio value</div>
+            <div class="big">{{ money(totals.value) }}</div>
+            <div :class="trend(totals.daily)">{{ arrow(totals.daily) }} {{ signedMoney(totals.daily) }} ({{ signedPercent(totals.dailyPercent) }}) today</div>
+          </div>
+          <div v-else class="skeleton tall"></div>
+
+          <div v-if="totals" class="stats">
+            <div class="card"><div class="muted">Total profit / loss</div><div class="stat" :class="trend(totals.pnl)">{{ signedMoney(totals.pnl) }}</div><small :class="trend(totals.pnl)">{{ signedPercent(totals.pnlPercent) }}</small></div>
+            <div class="card"><div class="muted">Cash</div><div class="stat">{{ money(totals.cash) }}</div></div>
+            <div class="card"><div class="muted">Holdings</div><div class="stat">{{ holdings.length }}</div></div>
+            <button class="card clickable" @click="go('awards')"><span class="muted">Awards</span><span class="stat">{{ earnedCount }} / {{ awards.length }}</span></button>
+          </div>
+
+          <div v-if="portfolio && !holdings.length" class="empty card">
+            <h3>Make your first trade</h3>
+            <p class="muted">Pick a company, choose how many shares, and watch how it performs.</p>
+            <button class="btn primary" @click="go('market')">Browse the market</button>
+          </div>
+
+          <div class="columns">
+            <div v-if="holdings.length">
+              <h3>Your holdings</h3>
+              <ul class="rows card">
+                <li v-for="p in holdings.slice(0, 5)" :key="p.symbol">
+                  <button @click="openTrade(p.symbol, 'sell')">
+                    <span><strong>{{ p.symbol }}</strong><small class="muted">{{ p.quantity }} shares</small></span>
+                    <span class="right"><strong>{{ money(p.currentValue) }}</strong><small :class="trend(p.pnl)">{{ signedPercent(p.pnlPercent) }}</small></span>
+                  </button>
+                </li>
+              </ul>
             </div>
-        </div>
-        
-        <!-- Main App -->
-        <div v-else class="flex min-h-screen">
-            <!-- Sidebar -->
-            <aside class="w-64 bg-surface border-r border-slate-700 flex flex-col">
-                <div class="p-4 border-b border-slate-700">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 bg-primary rounded-xl flex items-center justify-center">
-                            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                        </div>
-                        <div><h1 class="font-bold">Stock Sim</h1><p class="text-xs text-slate-400">Virtual Trading</p></div>
-                    </div>
-                </div>
-                
-                <nav class="flex-1 p-4 space-y-2">
-                    <button @click="currentView = 'dashboard'" :class="currentView === 'dashboard' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
-                        Dashboard
-                    </button>
-                    <button @click="currentView = 'market'" :class="currentView === 'market' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                        Market
-                    </button>
-                    <button @click="currentView = 'transactions'" :class="currentView === 'transactions' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-                        History
-                    </button>
-                    <button @click="currentView = 'watchlist'" :class="currentView === 'watchlist' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-                        Watchlist
-                    </button>
-                    <button @click="currentView = 'portfolio'" :class="currentView === 'portfolio' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
-                        Portfolio
-                    </button>
-                    <button @click="currentView = 'leaderboard'" :class="currentView === 'leaderboard' ? 'bg-primary/20 text-primary' : 'text-slate-400 hover:text-white'" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-                        Leaderboard
-                    </button>
-                </nav>
-                
-                <div class="p-4 border-t border-slate-700">
-                    <div class="glass rounded-xl p-3 mb-3">
-                        <div class="text-xs text-slate-400">Balance</div>
-                        <div class="text-xl font-bold text-primary">${{ formatNumber(user.balance) }}</div>
-                    </div>
-                    <button @click="logout" class="w-full bg-slate-700 hover:bg-slate-600 py-2 rounded-xl text-sm">Logout</button>
-                </div>
-            </aside>
-            
-            <!-- Main Content -->
-            <main class="flex-1 overflow-auto">
-                <!-- Dashboard -->
-                <div v-if="currentView === 'dashboard'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Dashboard</h2>
-                    
-                    <div class="grid grid-cols-4 gap-4 mb-8">
-                        <div class="glass rounded-xl p-5">
-                            <div class="text-slate-400 text-sm">Portfolio Value</div>
-                            <div class="text-2xl font-bold">${{ formatNumber(portfolioData.totalValue) }}</div>
-                        </div>
-                        <div class="glass rounded-xl p-5">
-                            <div class="text-slate-400 text-sm">Cash Balance</div>
-                            <div class="text-2xl font-bold text-primary">${{ formatNumber(user.balance) }}</div>
-                        </div>
-                        <div class="glass rounded-xl p-5">
-                            <div class="text-slate-400 text-sm">Total P&L</div>
-                            <div :class="parseFloat(portfolioData.totalPnL) >= 0 ? 'price-up' : 'price-down'" class="text-2xl font-bold">
-                                {{ parseFloat(portfolioData.totalPnL) >= 0 ? '+' : '' }}${{ formatNumber(portfolioData.totalPnL) }}
-                            </div>
-                        </div>
-                        <div class="glass rounded-xl p-5">
-                            <div class="text-slate-400 text-sm">Holdings</div>
-                            <div class="text-2xl font-bold">{{ portfolioData.portfolio?.length || 0 }}</div>
-                        </div>
-                    </div>
-                    
-                    <h3 class="text-xl font-semibold mb-4">Your Holdings</h3>
-                    <div class="grid grid-cols-3 gap-4">
-                        <div v-for="item in portfolioData.portfolio" :key="item.symbol" class="glass rounded-xl p-4 card-hover">
-                            <div class="flex justify-between items-start mb-2">
-                                <div>
-                                    <div class="font-bold">{{ item.symbol }}</div>
-                                    <div class="text-xs text-slate-400">{{ item.name }}</div>
-                                </div>
-                                <span :class="parseFloat(item.pnlPercent) >= 0 ? 'price-up' : 'price-down'" class="text-sm">
-                                    {{ parseFloat(item.pnlPercent) >= 0 ? '+' : '' }}{{ item.pnlPercent }}%
-                                </span>
-                            </div>
-                            <div class="flex justify-between text-sm">
-                                <div><span class="text-slate-400">{{ item.quantity }}</span> shares</div>
-                                <div>${{ formatNumber(item.currentValue) }}</div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div v-if="!portfolioData.portfolio?.length" class="text-center py-12 text-slate-400">
-                        No holdings yet. Start trading!
-                    </div>
-                </div>
-                
-                <!-- Market -->
-                <div v-if="currentView === 'market'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Market</h2>
-                    
-                    <div class="flex gap-4 mb-6">
-                        <input v-model="searchQuery" @input="searchStocks" type="text" placeholder="Search stocks..." class="bg-surface border border-slate-600 rounded-xl px-4 py-2 focus:border-primary focus:outline-none">
-                        <select v-model="sectorFilter" @change="loadStocks" class="bg-surface border border-slate-600 rounded-xl px-4 py-2 focus:border-primary focus:outline-none">
-                            <option value="">All Sectors</option>
-                            <option v-for="s in sectors" :key="s" :value="s">{{ s }}</option>
-                        </select>
-                    </div>
-                    
-                    <div class="grid grid-cols-4 gap-4">
-                        <div v-for="stock in stocks" :key="stock.symbol" @click="openTradeModal(stock)" class="glass rounded-xl p-4 card-hover cursor-pointer">
-                            <div class="flex justify-between items-start mb-2">
-                                <div>
-                                    <div class="font-bold">{{ stock.symbol }}</div>
-                                    <div class="text-xs text-slate-400">{{ stock.name }}</div>
-                                </div>
-                            </div>
-                            <div class="flex justify-between items-end">
-                                <div class="text-lg font-semibold">${{ stock.price.toFixed(2) }}</div>
-                                <div :class="stock.changePercent >= 0 ? 'price-up' : 'price-down'" class="text-sm">
-                                    {{ stock.changePercent >= 0 ? '+' : '' }}{{ stock.changePercent }}%
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Portfolio -->
-                <div v-if="currentView === 'portfolio'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Portfolio</h2>
-                    
-                    <div class="glass rounded-xl overflow-hidden">
-                        <table class="w-full">
-                            <thead class="bg-surface">
-                                <tr>
-                                    <th class="text-left p-4">Symbol</th>
-                                    <th class="text-right p-4">Shares</th>
-                                    <th class="text-right p-4">Avg Price</th>
-                                    <th class="text-right p-4">Current</th>
-                                    <th class="text-right p-4">Value</th>
-                                    <th class="text-right p-4">P&L</th>
-                                    <th class="text-right p-4">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="item in portfolioData.portfolio" :key="item.symbol" class="border-t border-slate-700">
-                                    <td class="p-4">
-                                        <div class="font-bold">{{ item.symbol }}</div>
-                                        <div class="text-xs text-slate-400">{{ item.name }}</div>
-                                    </td>
-                                    <td class="text-right p-4">{{ item.quantity }}</td>
-                                    <td class="text-right p-4">${{ item.avgPrice.toFixed(2) }}</td>
-                                    <td class="text-right p-4">${{ item.currentPrice.toFixed(2) }}</td>
-                                    <td class="text-right p-4 font-semibold">${{ formatNumber(item.currentValue) }}</td>
-                                    <td :class="parseFloat(item.pnl) >= 0 ? 'price-up' : 'price-down'" class="text-right p-4">
-                                        {{ parseFloat(item.pnl) >= 0 ? '+' : '' }}${{ item.pnl }}
-                                    </td>
-                                    <td class="text-right p-4">
-                                        <button @click="openTradeModal(item)" class="bg-primary px-3 py-1 rounded text-sm">Trade</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    
-                    <div v-if="!portfolioData.portfolio?.length" class="text-center py-12 text-slate-400">
-                        No holdings yet. Start trading!
-                    </div>
-                </div>
-                
-                <!-- Watchlist -->
-                <div v-if="currentView === 'watchlist'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Watchlist</h2>
-                    
-                    <div class="glass rounded-xl p-6 mb-6">
-                        <div class="flex gap-2">
-                            <input v-model="watchlistSearch" type="text" placeholder="Add stock to watchlist..." class="flex-1 bg-dark border border-slate-600 rounded-xl px-4 py-2 focus:border-primary focus:outline-none">
-                            <button @click="addToWatchlist" class="bg-primary px-4 py-2 rounded-xl">Add</button>
-                        </div>
-                        <div v-if="watchlistSearchResults.length" class="mt-4 space-y-2">
-                            <div v-for="s in watchlistSearchResults" :key="s.symbol" @click="addWatchlistStock(s.symbol)" class="glass rounded-lg p-3 cursor-pointer hover:bg-slate-700">
-                                <span class="font-bold">{{ s.symbol }}</span> - {{ s.name }}
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="grid grid-cols-4 gap-4">
-                        <div v-for="stock in watchlistData" :key="stock.symbol" class="glass rounded-xl p-4 card-hover">
-                            <div class="flex justify-between items-start mb-2">
-                                <div>
-                                    <div class="font-bold">{{ stock.symbol }}</div>
-                                    <div class="text-xs text-slate-400">{{ stock.name }}</div>
-                                </div>
-                                <button @click="removeFromWatchlist(stock.symbol)" class="text-danger text-sm">✕</button>
-                            </div>
-                            <div class="flex justify-between items-end">
-                                <div class="text-lg font-semibold">${{ stock.price.toFixed(2) }}</div>
-                                <div :class="stock.changePercent >= 0 ? 'price-up' : 'price-down'" class="text-sm">
-                                    {{ stock.changePercent >= 0 ? '+' : '' }}{{ stock.changePercent }}%
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div v-if="!watchlistData.length" class="text-center py-12 text-slate-400">
-                        No stocks in watchlist. Add some!
-                    </div>
-                </div>
-                
-                <!-- Transactions -->
-                <div v-if="currentView === 'transactions'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Transaction History</h2>
-                    
-                    <div class="glass rounded-xl overflow-hidden">
-                        <table class="w-full">
-                            <thead class="bg-surface">
-                                <tr>
-                                    <th class="text-left p-4">Date</th>
-                                    <th class="text-left p-4">Type</th>
-                                    <th class="text-left p-4">Symbol</th>
-                                    <th class="text-right p-4">Qty</th>
-                                    <th class="text-right p-4">Price</th>
-                                    <th class="text-right p-4">Total</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="t in transactions" :key="t._id" class="border-t border-slate-700">
-                                    <td class="p-4 text-slate-400">{{ formatDate(t.timestamp) }}</td>
-                                    <td class="p-4">
-                                        <span :class="t.type === 'buy' ? 'bg-success/20 text-success' : 'bg-danger/20 text-danger'" class="px-2 py-1 rounded text-sm uppercase">{{ t.type }}</span>
-                                    </td>
-                                    <td class="p-4 font-semibold">{{ t.symbol }}</td>
-                                    <td class="text-right p-4">{{ t.quantity }}</td>
-                                    <td class="text-right p-4">${{ t.price.toFixed(2) }}</td>
-                                    <td class="text-right p-4 font-bold">${{ t.total.toFixed(2) }}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    
-                    <div v-if="!transactions.length" class="text-center py-12 text-slate-400">
-                        No transactions yet. Start trading!
-                    </div>
-                </div>
-                <div v-if="currentView === 'leaderboard'" class="p-8">
-                    <h2 class="text-2xl font-bold mb-6">Leaderboard</h2>
-                    
-                    <div class="glass rounded-xl overflow-hidden">
-                        <table class="w-full">
-                            <thead class="bg-surface">
-                                <tr>
-                                    <th class="text-left p-4">Rank</th>
-                                    <th class="text-left p-4">Trader</th>
-                                    <th class="text-right p-4">Portfolio Value</th>
-                                    <th class="text-right p-4">P&L</th>
-                                    <th class="text-right p-4">Holdings</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="entry in leaderboard" :key="entry.rank" class="border-t border-slate-700">
-                                    <td class="p-4">
-                                        <span v-if="entry.rank === 1" class="text-yellow-400">🥇</span>
-                                        <span v-else-if="entry.rank === 2" class="text-gray-400">🥈</span>
-                                        <span v-else-if="entry.rank === 3" class="text-amber-600">🥉</span>
-                                        <span v-else class="text-slate-400">#{{ entry.rank }}</span>
-                                    </td>
-                                    <td class="p-4 font-semibold">{{ entry.username }}</td>
-                                    <td class="text-right p-4 font-bold text-primary">${{ formatNumber(entry.portfolioValue) }}</td>
-                                    <td :class="parseFloat(entry.pnl) >= 0 ? 'price-up' : 'price-down'" class="text-right p-4">
-                                        {{ parseFloat(entry.pnl) >= 0 ? '+' : '' }}${{ entry.pnl }}
-                                    </td>
-                                    <td class="text-right p-4">{{ entry.holdings }}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </main>
-        </div>
-        
-        <!-- Trade Modal -->
-        <div v-if="showTradeModal" class="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-            <div class="glass rounded-2xl p-8 w-full max-w-md">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-xl font-bold">Trade {{ selectedStock.symbol }}</h3>
-                    <button @click="showTradeModal = false" class="text-slate-400 hover:text-white">✕</button>
-                </div>
-                
-                <div class="mb-4 p-4 bg-surface rounded-xl">
-                    <div class="text-slate-400 text-sm">Current Price</div>
-                    <div class="text-2xl font-bold">${{ selectedStock.price?.toFixed(2) }}</div>
-                </div>
-                
-                <div class="mb-4">
-                    <label class="block text-slate-400 text-sm mb-2">Quantity</label>
-                    <input v-model.number="tradeQuantity" type="number" min="1" class="w-full bg-dark border border-slate-600 rounded-xl px-4 py-3 focus:border-primary focus:outline-none">
-                </div>
-                
-                <div class="mb-6 p-4 bg-surface rounded-xl">
-                    <div class="flex justify-between text-sm">
-                        <span class="text-slate-400">Total</span>
-                        <span class="font-bold">${{ formatNumber(tradeQuantity * (selectedStock.price || selectedStock.currentPrice || 0)) }}</span>
-                    </div>
-                </div>
-                
-                <div class="flex gap-4">
-                    <button @click="buyStock" class="flex-1 bg-success hover:bg-emerald-600 py-3 rounded-xl font-semibold">Buy</button>
-                    <button @click="sellStock" class="flex-1 bg-danger hover:bg-red-600 py-3 rounded-xl font-semibold">Sell</button>
-                </div>
+            <div>
+              <h3>Today's movers</h3>
+              <ul class="rows card">
+                <li v-for="s in [...gainers, ...losers]" :key="s.symbol">
+                  <button @click="openTrade(s.symbol)">
+                    <span><strong>{{ s.symbol }}</strong><small class="muted">{{ s.name }}</small></span>
+                    <spark-line :values="s.spark"></spark-line>
+                    <span class="right"><strong>{{ money(s.price) }}</strong><small :class="trend(s.changePercent)">{{ arrow(s.changePercent) }} {{ signedPercent(s.changePercent) }}</small></span>
+                  </button>
+                </li>
+                <li v-if="!gainers.length && !losers.length" class="muted pad">No price moves yet today.</li>
+              </ul>
             </div>
-        </div>
+            <div>
+              <h3>Latest news</h3>
+              <ul class="rows card">
+                <li v-for="n in news.slice(0, 4)" :key="n._id" class="pad">
+                  <div><strong :class="n.type === 'positive' ? 'up' : n.type === 'negative' ? 'down' : ''">{{ n.title }}</strong><small class="muted">{{ when(n.startTime) }}</small></div>
+                </li>
+                <li v-if="!news.length" class="muted pad">No news yet.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Market -->
+        <section v-if="view === 'market'">
+          <h2>Market</h2>
+          <div class="toolbar">
+            <input v-model="filters.search" type="search" placeholder="Search name or symbol" aria-label="Search stocks">
+            <select v-model="filters.sector" aria-label="Sector">
+              <option value="">All sectors</option>
+              <option v-for="s in sectorOptions" :key="s" :value="s">{{ s }}</option>
+            </select>
+            <select v-model="filters.sort" aria-label="Sort by">
+              <option value="symbol">Symbol A–Z</option>
+              <option value="gainers">Top gainers</option>
+              <option value="losers">Top losers</option>
+              <option value="price_desc">Price, high to low</option>
+              <option value="price_asc">Price, low to high</option>
+            </select>
+          </div>
+          <p class="muted" role="status">{{ stockList.length }} stocks · change is since the start of today (UTC)</p>
+          <div class="grid">
+            <article v-for="s in stockList.slice(0, shownCount)" :key="s.symbol" class="card stock">
+              <button class="star" :class="{ on: watchSymbols.has(s.symbol) }" :aria-pressed="watchSymbols.has(s.symbol)" :aria-label="'Watch ' + s.symbol" @click="toggleWatch(s.symbol)">★</button>
+              <button class="stock-body" @click="openTrade(s.symbol)">
+                <strong>{{ s.symbol }}</strong>
+                <small class="muted">{{ s.name }}</small>
+                <spark-line :values="s.spark"></spark-line>
+                <span class="line"><span class="stat">{{ money(s.price) }}</span><span :class="trend(s.changePercent)">{{ arrow(s.changePercent) }} {{ signedPercent(s.changePercent) }}</span></span>
+              </button>
+            </article>
+          </div>
+          <button v-if="stockList.length > shownCount" class="btn block" @click="shownCount += 60">Show more</button>
+          <div v-if="loading.stocks && !stockList.length" class="skeleton tall"></div>
+          <p v-else-if="!stockList.length" class="empty muted">No stocks match.</p>
+        </section>
+
+        <!-- Portfolio -->
+        <section v-if="view === 'portfolio'">
+          <h2>Portfolio</h2>
+          <div v-if="totals" class="card">
+            <div class="line"><span><span class="muted">Total value</span> <span class="stat">{{ money(totals.value) }}</span></span><span :class="trend(totals.pnl)">{{ signedMoney(totals.pnl) }} all time</span></div>
+            <div class="allocation" role="img" :aria-label="allocation.map(a => a.label + ' ' + a.percent.toFixed(0) + '%').join(', ')">
+              <span v-for="a in allocation" :key="a.label" :style="{ width: a.percent + '%', background: a.color }"></span>
+            </div>
+            <ul class="legend"><li v-for="a in allocation" :key="a.label"><i :style="{ background: a.color }"></i>{{ a.label }} {{ a.percent.toFixed(1) }}%</li></ul>
+          </div>
+          <div v-if="holdings.length" class="table-wrap card">
+            <table>
+              <thead><tr><th>Stock</th><th>Shares</th><th>Average cost</th><th>Price</th><th>Value</th><th>Profit / loss</th><th><span class="sr">Actions</span></th></tr></thead>
+              <tbody>
+                <tr v-for="p in holdings" :key="p.symbol">
+                  <td data-label="Stock"><strong>{{ p.symbol }}</strong><small class="muted">{{ p.name }}</small></td>
+                  <td data-label="Shares">{{ p.quantity }}</td>
+                  <td data-label="Average cost">{{ money(p.avgPrice) }}</td>
+                  <td data-label="Price">{{ money(p.currentPrice) }}</td>
+                  <td data-label="Value"><strong>{{ money(p.currentValue) }}</strong></td>
+                  <td data-label="Profit / loss" :class="trend(p.pnl)">{{ signedMoney(p.pnl) }} ({{ signedPercent(p.pnlPercent) }})</td>
+                  <td class="actions"><button class="btn primary" @click="openTrade(p.symbol, 'sell')">Trade</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else-if="portfolio" class="empty card"><p class="muted">You do not hold any shares yet.</p><button class="btn primary" @click="go('market')">Browse the market</button></div>
+
+          <div v-if="totals" class="card reset">
+            <h3>Start again</h3>
+            <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to $100,000. This deletes your holdings and trade history, and the leaderboard shows that you reset.</p>
+            <button v-if="!confirmReset" class="btn" :disabled="!totals.canReset" @click="confirmReset = true">Reset my account</button>
+            <div v-else class="line"><button class="btn danger" :disabled="loading.reset" @click="resetAccount">Yes, delete and reset</button><button class="btn" @click="confirmReset = false">Cancel</button></div>
+          </div>
+        </section>
+
+        <!-- Watchlist -->
+        <section v-if="view === 'watchlist'">
+          <h2>Watchlist</h2>
+          <form class="toolbar" @submit.prevent="addWatch(watchMatches[0] && watchMatches[0].symbol)">
+            <input v-model="watchSearch" type="search" placeholder="Add a stock by name or symbol" aria-label="Add a stock to your watchlist">
+            <button class="btn primary" :disabled="!watchMatches.length">Add</button>
+          </form>
+          <ul v-if="watchMatches.length" class="rows card">
+            <li v-for="s in watchMatches" :key="s.symbol"><button @click="addWatch(s.symbol)"><span><strong>{{ s.symbol }}</strong><small class="muted">{{ s.name }}</small></span><span class="right">＋ Add</span></button></li>
+          </ul>
+          <p v-else-if="watchSearch.trim()" class="muted">No matching stock to add.</p>
+          <div class="grid">
+            <article v-for="s in watched" :key="s.symbol" class="card stock">
+              <button class="star on" :aria-label="'Remove ' + s.symbol + ' from watchlist'" @click="toggleWatch(s.symbol)">✕</button>
+              <button class="stock-body" @click="openTrade(s.symbol)">
+                <strong>{{ s.symbol }}</strong><small class="muted">{{ s.name }}</small>
+                <spark-line :values="s.spark"></spark-line>
+                <span class="line"><span class="stat">{{ money(s.price) }}</span><span :class="trend(s.changePercent)">{{ arrow(s.changePercent) }} {{ signedPercent(s.changePercent) }}</span></span>
+              </button>
+            </article>
+          </div>
+          <p v-if="!watched.length && !loading.watchlist" class="empty muted">Your watchlist is empty. Add stocks here or tap ★ in the market.</p>
+        </section>
+
+        <!-- History -->
+        <section v-if="view === 'history'">
+          <h2>History</h2>
+          <div v-if="history.summary" class="stats">
+            <div class="card"><div class="muted">Trades</div><div class="stat">{{ history.summary.totalTransactions }}</div></div>
+            <div class="card"><div class="muted">Bought</div><div class="stat">{{ money(history.summary.totalBought) }}</div></div>
+            <div class="card"><div class="muted">Sold</div><div class="stat">{{ money(history.summary.totalSold) }}</div></div>
+            <div class="card"><div class="muted">Realised profit / loss</div><div class="stat" :class="trend(history.summary.realizedPnl)">{{ signedMoney(history.summary.realizedPnl) }}</div></div>
+          </div>
+          <form class="toolbar" @submit.prevent="loadHistory()">
+            <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+            <label>Symbol <input v-model="history.symbol" maxlength="12"></label>
+            <label>From <input v-model="history.from" type="date"></label>
+            <label>To <input v-model="history.to" type="date"></label>
+            <button class="btn primary">Apply</button>
+            <button type="button" class="btn" @click="clearHistoryFilters">Clear</button>
+          </form>
+          <div v-if="history.items.length" class="table-wrap card">
+            <table>
+              <thead><tr><th>Date</th><th>Type</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Total</th><th>Profit / loss</th></tr></thead>
+              <tbody>
+                <tr v-for="t in history.items" :key="t._id">
+                  <td data-label="Date">{{ when(t.timestamp) }}</td>
+                  <td data-label="Type"><span class="badge" :class="t.type">{{ t.type }}</span></td>
+                  <td data-label="Symbol"><strong>{{ t.symbol }}</strong></td>
+                  <td data-label="Shares">{{ t.quantity }}</td>
+                  <td data-label="Price">{{ money(t.price) }}</td>
+                  <td data-label="Total"><strong>{{ money(t.total) }}</strong></td>
+                  <td data-label="Profit / loss" :class="trend(t.realizedPnl)">{{ t.realizedPnl === undefined ? '—' : signedMoney(t.realizedPnl) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else-if="!loading.history" class="empty muted">No trades to show.</p>
+          <div v-if="history.pages > 1" class="pager">
+            <button class="btn" :disabled="history.page <= 1" @click="loadHistory(history.page - 1)">Previous</button>
+            <span class="muted">Page {{ history.page }} of {{ history.pages }}</span>
+            <button class="btn" :disabled="history.page >= history.pages" @click="loadHistory(history.page + 1)">Next</button>
+          </div>
+        </section>
+
+        <!-- Leaderboard -->
+        <section v-if="view === 'leaderboard'">
+          <h2>Leaderboard</h2>
+          <div class="tabs" role="group" aria-label="Period">
+            <button v-for="[id, label] in [['all', 'All time'], ['weekly', 'This week'], ['daily', 'Today']]" :key="id" :class="{ active: ranks.period === id }" :aria-pressed="ranks.period === id" @click="loadRanks(id)">{{ label }}</button>
+          </div>
+          <p class="muted">{{ ranks.period === 'all' ? 'Ranked by total value.' : 'Ranked by percentage gained in the period (UTC).' }}</p>
+          <div v-if="ranks.mine" class="card mine">You are <strong>#{{ ranks.mine.rank }}</strong> of {{ ranks.players }} · {{ money(ranks.mine.portfolioValue) }} · <span :class="trend(ranks.mine.pnl)">{{ signedPercent(ranks.mine.pnlPercent) }}</span></div>
+          <div v-if="ranks.entries.length" class="table-wrap card">
+            <table>
+              <thead><tr><th>Rank</th><th>Trader</th><th>Value</th><th>Profit / loss</th><th>Holdings</th></tr></thead>
+              <tbody>
+                <tr v-for="e in ranks.entries" :key="e.userId" :class="{ me: e.userId === user.id }">
+                  <td data-label="Rank">{{ ['🥇', '🥈', '🥉'][e.rank - 1] || '#' + e.rank }}</td>
+                  <td data-label="Trader"><strong>{{ e.username }}</strong><small v-if="e.resets" class="muted">reset {{ e.resets }}×</small></td>
+                  <td data-label="Value"><strong>{{ money(e.portfolioValue) }}</strong></td>
+                  <td data-label="Profit / loss" :class="trend(e.pnl)">{{ signedMoney(e.pnl) }} ({{ signedPercent(e.pnlPercent) }})</td>
+                  <td data-label="Holdings">{{ e.holdings }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- News -->
+        <section v-if="view === 'news'">
+          <h2>Market news</h2>
+          <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game. They move the prices of the sectors they mention.</p>
+          <article v-for="n in news" :key="n._id" class="card news">
+            <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
+            <p>{{ n.description }}</p>
+            <small class="muted">{{ when(n.startTime) }}<template v-if="n.sectors.length"> · {{ n.sectors.join(', ') }}</template><template v-if="n.impact"> · <span :class="trend(n.impact)">{{ signedPercent(n.impact) }}</span></template></small>
+          </article>
+          <p v-if="!news.length && !loading.news" class="empty muted">No news yet. Check back in a few minutes.</p>
+        </section>
+
+        <!-- Awards -->
+        <section v-if="view === 'awards'">
+          <h2>Awards</h2>
+          <p class="muted">{{ earnedCount }} of {{ awards.length }} earned</p>
+          <div class="grid">
+            <article v-for="a in awards" :key="a.id" class="card award" :class="{ locked: !a.earnedAt }">
+              <div class="icon" aria-hidden="true">{{ a.icon }}</div>
+              <strong>{{ a.title }}</strong>
+              <p class="muted">{{ a.description }}</p>
+              <progress :value="a.progress" :max="a.goal" :aria-label="a.title + ' progress'"></progress>
+              <small class="muted">{{ a.earnedAt ? 'Earned ' + when(a.earnedAt) : a.progress + ' of ' + a.goal }}</small>
+            </article>
+          </div>
+        </section>
+
+        <!-- Admin -->
+        <section v-if="view === 'admin' && user.role === 'admin'">
+          <h2>Market events</h2>
+          <form class="card form" @submit.prevent="createEvent">
+            <label>Title <input v-model="eventForm.title" maxlength="120" required></label>
+            <label>Description <textarea v-model="eventForm.description" maxlength="500" rows="2" required></textarea></label>
+            <div class="toolbar">
+              <label>Type <select v-model="eventForm.type"><option>neutral</option><option>positive</option><option>negative</option></select></label>
+              <label>Price impact % <input v-model.number="eventForm.impact" type="number" min="-20" max="20" step="0.1"></label>
+              <label>Minutes <input v-model.number="eventForm.minutes" type="number" min="1" max="10080"></label>
+            </div>
+            <fieldset><legend>Sectors</legend><label v-for="s in sectorOptions" :key="s" class="check"><input v-model="eventForm.sectors" type="checkbox" :value="s"> {{ s }}</label></fieldset>
+            <p v-if="market.mode === 'live'" class="muted">With market prices, events are news only and do not move prices.</p>
+            <button class="btn primary" :disabled="loading.admin">Publish event</button>
+          </form>
+          <ul class="rows card">
+            <li v-for="n in news.filter(isRunning)" :key="n._id" class="pad line"><span><strong>{{ n.title }}</strong><small class="muted">ends {{ when(n.endTime) }}</small></span><button class="btn" @click="endEvent(n._id)">End</button></li>
+            <li v-if="!news.filter(isRunning).length" class="muted pad">No current events.</li>
+          </ul>
+        </section>
+
+        <p class="disclaimer">A game only. No real money, and nothing here is investment advice.</p>
+      </main>
     </div>
 
-    <script>
-        const { createApp, ref, computed, watch, onMounted } = Vue;
-        
-        createApp({
-            setup() {
-                const API = 'http://localhost:3000/api';
-                
-                const isAuthenticated = ref(false);
-                const isRegister = ref(false);
-                const token = ref(localStorage.getItem('token'));
-                const currentView = ref('dashboard');
-                
-                const loginForm = ref({ email: '', password: '' });
-                const registerForm = ref({ username: '', email: '', password: '' });
-                
-                const user = ref({ balance: 0, portfolio: [] });
-                const stocks = ref([]);
-                const sectors = ref([]);
-                const leaderboard = ref([]);
-                const portfolioData = ref({ portfolio: [] });
-                const watchlistData = ref([]);
-                const watchlistSearch = ref('');
-                const watchlistSearchResults = ref([]);
-                const transactions = ref([]);
-                
-                const searchQuery = ref('');
-                const sectorFilter = ref('');
-                
-                const showTradeModal = ref(false);
-                const selectedStock = ref({});
-                const tradeQuantity = ref(1);
-                
-                const formatNumber = (num) => {
-                    if (!num) return '0.00';
-                    return parseFloat(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                };
-                
-                const handleLogin = async () => {
-                    try {
-                        const endpoint = isRegister.value ? '/auth/register' : '/auth/login';
-                        const body = isRegister.value ? registerForm.value : loginForm.value;
-                        
-                        const res = await fetch(API + endpoint, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(body)
-                        });
-                        
-                        const data = await res.json();
-                        if (!res.ok) throw new Error(data.message);
-                        
-                        token.value = data.token;
-                        localStorage.setItem('token', data.token);
-                        user.value = data.user;
-                        isAuthenticated.value = true;
-                        
-                        loadPortfolio();
-                        loadLeaderboard();
-                    } catch (e) {
-                        alert(e.message);
-                    }
-                };
-                
-                const logout = () => {
-                    token.value = null;
-                    localStorage.removeItem('token');
-                    isAuthenticated.value = false;
-                };
-                
-                const loadStocks = async () => {
-                    let url = API + '/stocks?limit=20';
-                    if (sectorFilter.value) url += '&sector=' + sectorFilter.value;
-                    const res = await fetch(url);
-                    const data = await res.json();
-                    stocks.value = data.stocks;
-                };
-                
-                const loadSectors = async () => {
-                    const res = await fetch(API + '/stocks/meta/sectors');
-                    sectors.value = await res.json();
-                };
-                
-                const loadPortfolio = async () => {
-                    const res = await fetch(API + '/portfolio', { headers: { Authorization: `Bearer ${token.value}` } });
-                    portfolioData.value = await res.json();
-                };
-                
-                const loadLeaderboard = async () => {
-                    const res = await fetch(API + '/leaderboard');
-                    const data = await res.json();
-                    leaderboard.value = data.leaderboard;
-                };
-                
-                const loadWatchlist = async () => {
-                    const res = await fetch(API + '/watchlist', { headers: { Authorization: `Bearer ${token.value}` } });
-                    const data = await res.json();
-                    watchlistData.value = data.watchlist || [];
-                };
-                
-                const loadTransactions = async () => {
-                    const res = await fetch(API + '/transactions', { headers: { Authorization: `Bearer ${token.value}` } });
-                    const data = await res.json();
-                    transactions.value = data.transactions || [];
-                };
-                
-                // Adds an exact symbol straight away, otherwise lists matches to pick from
-                const addToWatchlist = async () => {
-                    const query = watchlistSearch.value.trim();
-                    if (!query) return;
-                    try {
-                        const res = await fetch(API + '/stocks/search/' + encodeURIComponent(query));
-                        const matches = await res.json();
-                        if (!res.ok) throw new Error(matches.message);
-                        const exact = matches.find(s => s.symbol === query.toUpperCase());
-                        if (exact) return addWatchlistStock(exact.symbol);
-                        watchlistSearchResults.value = matches;
-                        if (!matches.length) alert('No matching stock');
-                    } catch (e) {
-                        alert(e.message);
-                    }
-                };
-                
-                const addWatchlistStock = async (symbol) => {
-                    try {
-                        const res = await fetch(API + '/watchlist/' + symbol, { method: 'POST', headers: { Authorization: `Bearer ${token.value}` } });
-                        const data = await res.json();
-                        if (!res.ok) throw new Error(data.message);
-                        watchlistSearch.value = '';
-                        watchlistSearchResults.value = [];
-                        loadWatchlist();
-                    } catch(e) {
-                        alert(e.message);
-                    }
-                };
-                
-                const removeFromWatchlist = async (symbol) => {
-                    try {
-                        await fetch(API + '/watchlist/' + symbol, { method: 'DELETE', headers: { Authorization: `Bearer ${token.value}` } });
-                        loadWatchlist();
-                    } catch(e) {
-                        alert(e.message);
-                    }
-                };
-                
-                const formatDate = (date) => {
-                    return new Date(date).toLocaleDateString() + ' ' + new Date(date).toLocaleTimeString();
-                };
-                
-                const searchStocks = async () => {
-                    if (searchQuery.value.length < 2) {
-                        loadStocks();
-                        return;
-                    }
-                    const res = await fetch(API + '/stocks/search/' + searchQuery.value);
-                    stocks.value = await res.json();
-                };
-                
-                const openTradeModal = (stock) => {
-                    // Portfolio rows carry currentPrice instead of price
-                    selectedStock.value = { ...stock, price: stock.price ?? stock.currentPrice };
-                    tradeQuantity.value = 1;
-                    showTradeModal.value = true;
-                };
-                
-                const buyStock = async () => {
-                    try {
-                        const res = await fetch(API + '/portfolio/buy', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.value}` },
-                            body: JSON.stringify({ symbol: selectedStock.value.symbol, quantity: tradeQuantity.value })
-                        });
-                        const data = await res.json();
-                        if (!res.ok) throw new Error(data.message);
-                        showTradeModal.value = false;
-                        loadPortfolio();
-                        user.value.balance = data.balance;
-                        alert('Purchase successful!');
-                    } catch (e) {
-                        alert(e.message);
-                    }
-                };
-                
-                const sellStock = async () => {
-                    try {
-                        const res = await fetch(API + '/portfolio/sell', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.value}` },
-                            body: JSON.stringify({ symbol: selectedStock.value.symbol, quantity: tradeQuantity.value })
-                        });
-                        const data = await res.json();
-                        if (!res.ok) throw new Error(data.message);
-                        showTradeModal.value = false;
-                        loadPortfolio();
-                        user.value.balance = data.balance;
-                        alert('Sale successful!');
-                    } catch (e) {
-                        alert(e.message);
-                    }
-                };
-                
-                // The saved token only proves identity; fetch the account to show the balance
-                const loadUser = async () => {
-                    const res = await fetch(API + '/auth/me', { headers: { Authorization: `Bearer ${token.value}` } });
-                    if (!res.ok) return logout();
-                    user.value = await res.json();
-                };
-                
-                // Refresh a screen's data each time it is opened
-                const viewLoaders = {
-                    dashboard: loadPortfolio,
-                    market: loadStocks,
-                    portfolio: loadPortfolio,
-                    watchlist: loadWatchlist,
-                    transactions: loadTransactions,
-                    leaderboard: loadLeaderboard
-                };
-                watch(currentView, (view) => viewLoaders[view]?.());
-                
-                // Socket.IO for real-time updates
-                onMounted(async () => {
-                    if (token.value) {
-                        isAuthenticated.value = true;
-                        loadUser();
-                        loadPortfolio();
-                        loadLeaderboard();
-                        loadWatchlist();
-                        loadTransactions();
-                    }
-                    loadStocks();
-                    loadSectors();
-                    
-                    // Real-time price updates
-                    try {
-                        const socket = io('http://localhost:3000');
-                        socket.on('market-update', (updatedStocks) => {
-                            stocks.value = updatedStocks;
-                        });
-                    } catch(e) {
-                        console.log('Socket not connected');
-                    }
-                });
-                
-                return {
-                    isAuthenticated, isRegister, token, currentView,
-                    loginForm, registerForm, user,
-                    stocks, sectors, leaderboard, portfolioData,
-                    watchlistData, watchlistSearch, watchlistSearchResults, transactions,
-                    searchQuery, sectorFilter,
-                    showTradeModal, selectedStock, tradeQuantity,
-                    formatNumber, formatDate, handleLogin, logout,
-                    loadStocks, searchStocks, openTradeModal, buyStock, sellStock,
-                    addWatchlistStock, removeFromWatchlist, addToWatchlist
-                };
-            }
-        }).mount('#app');
-    </script>
+    <!-- Phone navigation -->
+    <nav class="tabbar" aria-label="Main">
+      <button v-for="v in views.filter(v => v.primary)" :key="v.id" :class="{ active: view === v.id }" :aria-current="view === v.id ? 'page' : null" @click="go(v.id)"><span aria-hidden="true">{{ v.icon }}</span>{{ v.label }}</button>
+      <button :class="{ active: menuOpen || views.some(v => !v.primary && v.id === view) }" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><span aria-hidden="true">⋯</span>More</button>
+    </nav>
+    <div v-if="menuOpen" class="sheet-backdrop" @click.self="menuOpen = false">
+      <div class="sheet card">
+        <button v-for="v in views.filter(v => !v.primary)" :key="v.id" class="nav" @click="go(v.id)"><span aria-hidden="true">{{ v.icon }}</span>{{ v.label }}</button>
+        <button class="nav" @click="logout"><span aria-hidden="true">⇥</span>Sign out ({{ user.username }})</button>
+      </div>
+    </div>
+
+    <!-- Trade panel -->
+    <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="trade.symbol = null" @click.self="closeTrade">
+      <div v-if="selected" class="trade-body">
+        <div class="line">
+          <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small></div>
+          <div class="line">
+            <button class="star static" :class="{ on: watchSymbols.has(selected.symbol) }" :aria-pressed="watchSymbols.has(selected.symbol)" aria-label="Watch this stock" @click="toggleWatch(selected.symbol)">★</button>
+            <button class="icon-btn" aria-label="Close" @click="closeTrade">✕</button>
+          </div>
+        </div>
+        <div><span class="big">{{ money(selected.price) }}</span> <span :class="trend(selected.changePercent)">{{ arrow(selected.changePercent) }} {{ signedPercent(selected.changePercent) }} today</span></div>
+        <price-chart :points="trade.history"></price-chart>
+
+        <div class="tabs" role="group" aria-label="Order type">
+          <button :class="{ active: trade.side === 'buy' }" :aria-pressed="trade.side === 'buy'" @click="trade.side = 'buy'">Buy</button>
+          <button :class="{ active: trade.side === 'sell' }" :aria-pressed="trade.side === 'sell'" @click="trade.side = 'sell'">Sell</button>
+        </div>
+
+        <template v-if="!trade.review">
+          <label>Shares
+            <span class="stepper">
+              <button type="button" class="btn" aria-label="One share fewer" :disabled="trade.quantity <= 1" @click="trade.quantity--">−</button>
+              <input v-model.number="trade.quantity" type="number" inputmode="numeric" min="1" step="1" @keyup.enter="!tradeProblem && reviewOrder()">
+              <button type="button" class="btn" aria-label="One share more" @click="trade.quantity = (Number(trade.quantity) || 0) + 1">＋</button>
+              <button type="button" class="btn" :disabled="!maxQuantity" @click="trade.quantity = maxQuantity">Max</button>
+            </span>
+          </label>
+          <dl>
+            <div><dt>Estimated total</dt><dd>{{ money(estimate) }}</dd></div>
+            <div><dt>You hold</dt><dd>{{ held }} shares</dd></div>
+            <div><dt>Cash</dt><dd>{{ portfolio ? money(portfolio.balance) : '…' }}</dd></div>
+          </dl>
+          <p v-if="tradeProblem" class="error">{{ tradeProblem }}</p>
+          <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
+          <button class="btn block" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="!!tradeProblem || !portfolio" @click="reviewOrder">Review {{ trade.side }} order</button>
+        </template>
+
+        <template v-else>
+          <div class="review">
+            <h4>Confirm your order</h4>
+            <dl>
+              <div><dt>Order</dt><dd>{{ trade.side === 'buy' ? 'Buy' : 'Sell' }} {{ trade.quantity }} {{ selected.symbol }}</dd></div>
+              <div><dt>Price now</dt><dd>{{ money(selected.price) }}</dd></div>
+              <div><dt>Estimated total</dt><dd>{{ money(estimate) }}</dd></div>
+            </dl>
+            <p v-if="selected.price !== trade.review.price" class="warn-text" role="status">The price has moved from {{ money(trade.review.price) }} since you started this review.</p>
+            <small class="muted">The order uses the server's price at the moment it arrives.</small>
+          </div>
+          <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
+          <div class="line">
+            <button class="btn" :disabled="trade.busy" @click="trade.review = null">Back</button>
+            <button class="btn grow" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="trade.busy || !!tradeProblem" @click="confirmOrder">{{ trade.busy ? 'Sending…' : 'Confirm ' + trade.side }}</button>
+          </div>
+        </template>
+      </div>
+      <!-- Messages stay visible above the open panel -->
+      <div v-if="trade.symbol" class="toasts" aria-live="polite"><div v-for="t in toasts" :key="t.id" class="toast" :class="t.kind">{{ t.message }}</div></div>
+    </dialog>
+  </div>
+
+  <div class="toasts" aria-live="polite" v-if="!trade.symbol">
+    <div v-for="t in toasts" :key="t.id" class="toast" :class="t.kind">{{ t.message }}</div>
+  </div>
+</div>
+
+<noscript><p>Stock Sim needs JavaScript.</p></noscript>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/vendor/vue.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

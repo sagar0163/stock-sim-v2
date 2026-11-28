@@ -8,7 +8,7 @@
 
 ## Tech Stack
 - **Backend**: Node.js + Express.js + MongoDB
-- **Frontend**: Vue.js 3 + TailwindCSS
+- **Frontend**: Vue.js 3 + plain CSS, served by the backend
 - **Real-time**: Socket.io for live price updates
 - **Auth**: JWT tokens
 

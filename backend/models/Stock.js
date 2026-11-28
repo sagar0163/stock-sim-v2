@@ -35,6 +35,15 @@ const stockSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Change is measured from the first price of the current day (UTC)
+  dayOpen: {
+    type: Number,
+    default: 0
+  },
+  dayDate: {
+    type: String,
+    default: ''
+  },
   volume: {
     type: Number,
     default: 0
@@ -57,19 +66,6 @@ const stockSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   }
-});
-
-// Update change before saving
-stockSchema.pre('save', function(next) {
-  if (this.previousPrice === 0) {
-    this.previousPrice = this.price;
-  }
-  this.change = this.price - this.previousPrice;
-  this.changePercent = this.previousPrice > 0 
-    ? ((this.change / this.previousPrice) * 100).toFixed(2) 
-    : 0;
-  this.lastUpdated = new Date();
-  next();
 });
 
 // Index for search

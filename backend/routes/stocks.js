@@ -1,104 +1,81 @@
 const express = require('express');
 const router = express.Router();
 const Stock = require('../models/Stock');
+const { MARKET } = require('../config/game');
+const { LIST_FIELDS } = require('../services/marketSimulator');
+const { HttpError, asyncHandler } = require('../utils/errors');
+const validate = require('../utils/validate');
+
+const SORTS = {
+  symbol: { symbol: 1 },
+  price_asc: { price: 1 },
+  price_desc: { price: -1 },
+  gainers: { changePercent: -1 },
+  losers: { changePercent: 1 }
+};
+
+// Recent prices only, as plain numbers, to keep list responses small
+const listWithSpark = async (query) => {
+  const fields = Object.fromEntries(LIST_FIELDS.split(' ').map((field) => [field, 1]));
+  const stocks = await query
+    .select({ ...fields, priceHistory: { $slice: -MARKET.sparkPoints } })
+    .lean();
+  return stocks.map(({ priceHistory = [], ...stock }) => ({ ...stock, spark: priceHistory.map((p) => p.price) }));
+};
+
+const searchFilter = (query) => {
+  const pattern = validate.escapeRegex(validate.text(query, 'Search', { max: 50 }));
+  return { $or: [{ symbol: { $regex: pattern, $options: 'i' } }, { name: { $regex: pattern, $options: 'i' } }] };
+};
 
 // Get all stocks
-router.get('/', async (req, res) => {
-  try {
-    const { sector, sort, page = 1, limit = 20 } = req.query;
-    
-    let query = {};
-    if (sector) {
-      query.sector = sector;
-    }
-    
-    let sortOption = {};
-    if (sort === 'price_asc') sortOption.price = 1;
-    else if (sort === 'price_desc') sortOption.price = -1;
-    else if (sort === 'gainers') sortOption.changePercent = -1;
-    else if (sort === 'losers') sortOption.changePercent = 1;
-    else sortOption.symbol = 1;
-    
-    const stocks = await Stock.find(query)
-      .sort(sortOption)
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
-    
-    const total = await Stock.countDocuments(query);
-    
-    res.json({
-      stocks,
-      totalPages: Math.ceil(total / limit),
-      currentPage: page
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/', asyncHandler(async (req, res) => {
+  const page = validate.integer(req.query.page, 'page', { min: 1, max: 10000, fallback: 1 });
+  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 600, fallback: 20 });
+  const sector = validate.optionalText(req.query.sector, 'sector', { max: 50 });
+  const sort = validate.oneOf(req.query.sort, 'sort', Object.keys(SORTS), 'symbol');
+  const filter = sector ? { sector } : {};
+
+  const [stocks, total] = await Promise.all([
+    listWithSpark(Stock.find(filter).sort(SORTS[sort]).skip((page - 1) * limit).limit(limit)),
+    Stock.countDocuments(filter)
+  ]);
+
+  res.json({ stocks, total, totalPages: Math.ceil(total / limit), currentPage: page });
+}));
 
 // Get movers (top gainers/losers)
-router.get('/movers', async (req, res) => {
-  try {
-    const gainers = await Stock.find().sort({ changePercent: -1 }).limit(5);
-    const losers = await Stock.find().sort({ changePercent: 1 }).limit(5);
-    
-    res.json({ gainers, losers });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// Get stock by symbol
-router.get('/:symbol', async (req, res) => {
-  try {
-    const stock = await Stock.findOne({ symbol: req.params.symbol.toUpperCase() });
-    if (!stock) {
-      return res.status(404).json({ message: 'Stock not found' });
-    }
-    res.json(stock);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// Search stocks
-router.get('/search/:query', async (req, res) => {
-  try {
-    const stocks = await Stock.find({
-      $or: [
-        { symbol: { $regex: req.params.query, $options: 'i' } },
-        { name: { $regex: req.params.query, $options: 'i' } }
-      ]
-    }).limit(10);
-    
-    res.json(stocks);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/movers', asyncHandler(async (req, res) => {
+  const [gainers, losers] = await Promise.all([
+    listWithSpark(Stock.find({ changePercent: { $gt: 0 } }).sort(SORTS.gainers).limit(5)),
+    listWithSpark(Stock.find({ changePercent: { $lt: 0 } }).sort(SORTS.losers).limit(5))
+  ]);
+  res.json({ gainers, losers });
+}));
 
 // Get sectors
-router.get('/meta/sectors', async (req, res) => {
-  try {
-    const sectors = await Stock.distinct('sector');
-    res.json(sectors);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+router.get('/meta/sectors', asyncHandler(async (req, res) => {
+  res.json((await Stock.distinct('sector')).sort());
+}));
 
 // Get all stock prices (for portfolio calculation)
-router.get('/prices/all', async (req, res) => {
-  try {
-    const stocks = await Stock.find({}, 'symbol price');
-    const prices = {};
-    stocks.forEach(s => {
-      prices[s.symbol] = s.price;
-    });
-    res.json(prices);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+router.get('/prices/all', asyncHandler(async (req, res) => {
+  const stocks = await Stock.find({}, 'symbol price').lean();
+  res.json(Object.fromEntries(stocks.map((s) => [s.symbol, s.price])));
+}));
+
+// Search stocks
+router.get('/search/:query', asyncHandler(async (req, res) => {
+  res.json(await listWithSpark(Stock.find(searchFilter(req.params.query)).sort(SORTS.symbol).limit(10)));
+}));
+
+// Get stock by symbol, including its price history
+router.get('/:symbol', asyncHandler(async (req, res) => {
+  const stock = await Stock.findOne({ symbol: validate.symbol(req.params.symbol) }).lean();
+  if (!stock) {
+    throw new HttpError(404, 'Stock not found');
   }
-});
+  res.json(stock);
+}));
 
 module.exports = router;
