@@ -129,11 +129,11 @@
               </div>
 
               <div class="holds">
-                <hold-button side="buy" :symbol="focused.symbol" :price="focused.price" :max="buyMax" :disabled="stage.busy || !connected || !portfolio" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
-                <hold-button side="sell" :symbol="focused.symbol" :price="focused.price" :max="heldShares(focused.symbol)" :disabled="stage.busy || !connected || !portfolio" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
+                <hold-button side="buy" :symbol="focused.symbol" :cost="buyCost" :max="buyMax" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
+                <hold-button side="sell" :symbol="focused.symbol" :cost="sellCost" :max="heldShares(focused.symbol)" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
               </div>
               <div class="line">
-                <small class="muted">{{ stage.busy ? 'Sending your order…' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
+                <small class="muted">{{ stage.busy ? 'Sending your order…' : focused.halted ? 'This price reached today\'s limit. Trading resumes tomorrow.' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
                 <button class="link" @click="openTrade(focused.symbol)">Type an exact amount</button>
               </div>
             </div>
@@ -197,14 +197,14 @@
           </div>
           <div v-if="holdings.length" class="table-wrap card">
             <table>
-              <thead><tr><th>Stock</th><th>Shares</th><th>Average cost</th><th>Price</th><th>Value</th><th>Profit / loss</th><th><span class="sr">Actions</span></th></tr></thead>
+              <thead><tr><th>Stock</th><th>Shares</th><th>Average cost</th><th>Price</th><th>Sells for</th><th>Profit / loss</th><th><span class="sr">Actions</span></th></tr></thead>
               <tbody>
                 <tr v-for="p in holdings" :key="p.symbol">
                   <td data-label="Stock"><strong>{{ p.symbol }}</strong><small class="muted">{{ p.name }}</small></td>
                   <td data-label="Shares">{{ p.quantity }}</td>
                   <td data-label="Average cost">{{ money(p.avgPrice) }}</td>
                   <td data-label="Price">{{ money(p.currentPrice) }}</td>
-                  <td data-label="Value"><strong>{{ money(p.currentValue) }}</strong></td>
+                  <td data-label="Sells for"><strong>{{ money(p.currentValue) }}</strong></td>
                   <td data-label="Profit / loss" :class="trend(p.pnl)">{{ signedMoney(p.pnl) }} ({{ signedPercent(p.pnlPercent) }})</td>
                   <td class="actions"><button class="btn primary" @click="openTrade(p.symbol, 'sell')">Trade</button></td>
                 </tr>
@@ -213,9 +213,12 @@
           </div>
           <div v-else-if="portfolio" class="empty card"><p class="muted">You do not hold any shares yet.</p><button class="btn primary" @click="go('market')">Browse the market</button></div>
 
+          <p v-if="holdings.length" class="muted">“Sells for” is what you would receive now, after costs. Average cost includes buying costs.</p>
+
           <div v-if="totals" class="card reset">
             <h3>Start again</h3>
-            <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to $100,000. This deletes your holdings and trade history, and the leaderboard shows that you reset.</p>
+            <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to $100,000, once a week. This sells your holdings, returns your cash to the treasury, deletes your trade history, and the leaderboard shows that you reset.</p>
+            <p v-if="totals.nextResetAt" class="muted">You can next reset after {{ when(totals.nextResetAt) }}.</p>
             <button v-if="!confirmReset" class="btn" :disabled="!totals.canReset" @click="confirmReset = true">Reset my account</button>
             <div v-else class="line"><button class="btn danger" :disabled="loading.reset" @click="resetAccount">Yes, delete and reset</button><button class="btn" @click="confirmReset = false">Cancel</button></div>
           </div>
@@ -254,6 +257,7 @@
             <div class="card"><div class="muted">Sold</div><div class="stat">{{ money(history.summary.totalSold) }}</div></div>
             <div class="card"><div class="muted">Realised profit / loss</div><div class="stat" :class="trend(history.summary.realizedPnl)">{{ signedMoney(history.summary.realizedPnl) }}</div></div>
           </div>
+          <p v-if="history.summary" class="muted">Fees paid: {{ money(history.summary.fees) }}</p>
           <form class="toolbar" @submit.prevent="loadHistory()">
             <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
             <label>Symbol <input v-model="history.symbol" maxlength="12"></label>
@@ -264,7 +268,7 @@
           </form>
           <div v-if="history.items.length" class="table-wrap card">
             <table>
-              <thead><tr><th>Date</th><th>Type</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Total</th><th>Profit / loss</th></tr></thead>
+              <thead><tr><th>Date</th><th>Type</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Fee</th><th>Total</th><th>Profit / loss</th></tr></thead>
               <tbody>
                 <tr v-for="t in history.items" :key="t._id">
                   <td data-label="Date">{{ when(t.timestamp) }}</td>
@@ -272,6 +276,7 @@
                   <td data-label="Symbol"><strong>{{ t.symbol }}</strong></td>
                   <td data-label="Shares">{{ t.quantity }}</td>
                   <td data-label="Price">{{ money(t.price) }}</td>
+                  <td data-label="Fee">{{ money(t.fee) }}</td>
                   <td data-label="Total"><strong>{{ money(t.total) }}</strong></td>
                   <td data-label="Profit / loss" :class="trend(t.realizedPnl)">{{ t.realizedPnl === undefined ? '—' : signedMoney(t.realizedPnl) }}</td>
                 </tr>
@@ -307,6 +312,17 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          <div v-if="economy" class="card economy">
+            <h3>Where the money is</h3>
+            <dl>
+              <div><dt>Held by players</dt><dd>{{ money(economy.heldByPlayers) }}</dd></div>
+              <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
+              <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
+              <div><dt>Fees returned to the treasury</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
+            </dl>
+            <small class="muted">The treasury issues all money. A trade only moves it between accounts.</small>
           </div>
         </section>
 
@@ -402,7 +418,9 @@
             </span>
           </label>
           <dl>
-            <div><dt>Estimated total</dt><dd>{{ money(estimate) }}</dd></div>
+            <div><dt>{{ trade.side === 'buy' ? 'You pay about' : 'You receive about' }}</dt><dd>{{ money(estimate.total) }}</dd></div>
+            <div><dt>Includes fee</dt><dd>{{ money(estimate.fee) }}</dd></div>
+            <div><dt>Moves the price to</dt><dd>{{ money(estimate.priceAfter) }}</dd></div>
             <div><dt>You hold</dt><dd>{{ held }} shares</dd></div>
             <div><dt>Cash</dt><dd>{{ portfolio ? money(portfolio.balance) : '…' }}</dd></div>
           </dl>
@@ -417,10 +435,12 @@
             <dl>
               <div><dt>Order</dt><dd>{{ trade.side === 'buy' ? 'Buy' : 'Sell' }} {{ trade.quantity }} {{ selected.symbol }}</dd></div>
               <div><dt>Price now</dt><dd>{{ money(selected.price) }}</dd></div>
-              <div><dt>Estimated total</dt><dd>{{ money(estimate) }}</dd></div>
+              <div><dt>{{ trade.side === 'buy' ? 'You pay about' : 'You receive about' }}</dt><dd>{{ money(estimate.total) }}</dd></div>
+              <div><dt>Includes fee</dt><dd>{{ money(estimate.fee) }}</dd></div>
+              <div><dt>{{ trade.side === 'buy' ? 'Never more than' : 'Never less than' }}</dt><dd>{{ money(trade.review.worstTotal) }}</dd></div>
             </dl>
             <p v-if="selected.price !== trade.review.price" class="warn-text" role="status">The price has moved from {{ money(trade.review.price) }} since you started this review.</p>
-            <small class="muted">The order uses the server's price at the moment it arrives.</small>
+            <small class="muted">The order uses the price when it arrives. If that is outside your limit, nothing is traded.</small>
           </div>
           <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
           <div class="line">

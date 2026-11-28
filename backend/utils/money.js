@@ -3,4 +3,8 @@ const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 const percent = (part, whole) => (whole > 0 ? roundMoney((part / whole) * 100) : 0);
 
-module.exports = { roundMoney, percent };
+// Balances are stored as whole cents; the API speaks in dollars
+const toCents = (dollars) => Math.round(roundMoney(dollars) * 100);
+const fromCents = (cents) => cents / 100;
+
+module.exports = { roundMoney, percent, toCents, fromCents };

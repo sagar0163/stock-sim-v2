@@ -25,10 +25,16 @@ const transactionSchema = new mongoose.Schema({
     required: true,
     min: 1
   },
+  // The average price per share, before the fee
   price: {
     type: Number,
     required: true
   },
+  fee: {
+    type: Number,
+    default: 0
+  },
+  // What was paid or received, including the fee
   total: {
     type: Number,
     required: true

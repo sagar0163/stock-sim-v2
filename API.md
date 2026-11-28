@@ -46,8 +46,19 @@ Response: { id, username, email, role, balance, portfolio, watchlist, resets }
 ```
 GET /api/stocks?sector=Technology&sort=gainers&page=1&limit=20
 sort: symbol, price_asc, price_desc, gainers, losers; limit: up to 600
-Response: { stocks: [{ symbol, name, price, previousPrice, change, changePercent, dayOpen, volume, sector, spark }], total, totalPages, currentPage }
+Response: { stocks: [{ symbol, name, price, previousPrice, change, changePercent, dayOpen, dayDate, volume, sector, k, halted, spark }], total, totalPages, currentPage }
 change and changePercent are measured from the day's open (UTC)
+k: how far one share moves the price, used to estimate an order
+halted: the price reached the daily limit, so the company cannot be traded until the next day
+```
+
+#### Get Quote
+```
+GET /api/stocks/:symbol/quote?side=buy&quantity=10
+side: buy (default) or sell; quantity: default 1
+Response: { symbol, side, quantity, price, averagePrice, fee, total, priceAfter, halted }
+total: what the order would pay (buy) or receive (sell) now, including the fee
+Account limits are checked only when the order is placed.
 ```
 
 #### Get Stock
@@ -69,29 +80,44 @@ Response: [...]
 GET /api/portfolio
 Headers: Authorization: Bearer <token>
 Response: { portfolio, balance, totalValue, totalInvested, totalPnL, totalPnLPercent,
-            dailyPnL, dailyPnLPercent, initialBalance, resetThreshold, canReset }
+            dailyPnL, dailyPnLPercent, initialBalance, resetThreshold, canReset,
+            nextResetAt, positionLimit }
+portfolio: [{ symbol, name, sector, quantity, avgPrice, currentPrice, halted, currentValue,
+              invested, pnl, pnlPercent, dayChangePercent }]
+currentValue: what selling the holding now would pay; invested and avgPrice include buying fees
+totalValue: cash plus the currentValue of every holding
+nextResetAt: when the weekly wait ends, or null
+positionLimit: the most you can put into one company, or null with real prices
 ```
 
 #### Buy Stock
 ```
 POST /api/portfolio/buy
 Headers: Authorization: Bearer <token>
-Body: { symbol: "AAPL", quantity: 10, requestId? }
+Body: { symbol: "AAPL", quantity: 10, requestId?, worstTotal? }
 quantity: whole number from 1 to 1,000,000
 requestId: optional, 8-64 characters; repeating it does not trade again
-Response: { message, transaction: { symbol, name, quantity, price, total, realizedPnl }, balance }
-Errors: 400 insufficient funds, 409 busy (nothing was saved; try again)
+worstTotal: optional, the most you will pay in dollars, including the fee
+Response: { message, transaction: { symbol, name, quantity, price, fee, total, realizedPnl }, balance }
+price: average per share before the fee; total: amount paid, including the fee
+Errors: 400 insufficient funds, over the position limit, or not enough shares for sale
+        409 halted, would cross the daily limit, total above worstTotal, or busy (nothing was saved)
+        503 trading is stopped while the accounts are checked
 ```
 
 #### Sell Stock
 ```
 POST /api/portfolio/sell
 Headers: Authorization: Bearer <token>
-Body: { symbol: "AAPL", quantity: 5, requestId? }
+Body: { symbol: "AAPL", quantity: 5, requestId?, worstTotal? }
 quantity: whole number from 1 to 1,000,000
 requestId: optional, 8-64 characters; repeating it does not trade again
-Response: { message, transaction: { symbol, name, quantity, price, total, realizedPnl }, balance }
-Errors: 400 insufficient shares, 409 busy (nothing was saved; try again)
+worstTotal: optional, the least you will accept in dollars, after the fee
+Response: { message, transaction: { symbol, name, quantity, price, fee, total, realizedPnl }, balance }
+price: average per share before the fee; total: amount received, after the fee
+Errors: 400 insufficient shares
+        409 halted, would cross the daily limit, total below worstTotal, or busy (nothing was saved)
+        503 trading is stopped while the accounts are checked
 ```
 
 ### Watchlist
@@ -129,7 +155,7 @@ Response: { transactions, totalPages, currentPage, total }
 ```
 GET /api/transactions/summary
 Headers: Authorization: Bearer <token>
-Response: { totalTransactions, totalBought, totalSold, netInvestment, realizedPnl }
+Response: { totalTransactions, totalBought, totalSold, netInvestment, realizedPnl, fees }
 ```
 
 ### Leaderboard
@@ -163,7 +189,9 @@ POST /api/account/reset
 Headers: Authorization: Bearer <token>
 Body: { confirm: "RESET" }
 Response: { message, balance }
-Only when total value is below $50,000 (otherwise 403). Deletes holdings and trade history.
+Only when total value is below $50,000, and once in 7 days (otherwise 403). Sells your holdings to
+the market maker, returns your cash to the treasury, issues $100,000 and deletes trade history.
+409 if a company you hold is halted or selling would cross its daily limit.
 ```
 
 ### Market
@@ -171,7 +199,14 @@ Only when total value is below $50,000 (otherwise 403). Deletes holdings and tra
 #### Status
 ```
 GET /api/market/status
-Response: { mode: "simulated" | "live", tickMs, sectors }
+Response: { mode: "simulated" | "live", tickMs, sectors, costs: { spread, feeRate } }
+costs are fractions (0.002 = 0.2%), and zero with real prices
+```
+
+#### Economy
+```
+GET /api/market/economy
+Response: { moneyInCirculation, heldByPlayers, heldByMarketMaker, feesCollected, players }
 ```
 
 #### Latest News
@@ -217,7 +252,8 @@ Response: { totalStocks, marketChange, sectors }
 ### Health
 ```
 GET /api/health
-Response: 200 { status: "ok", database: "connected" }, or 503
+Response: 200 { status: "ok", database: "connected", economy: "balanced", timestamp }
+503 if the database is disconnected or the accounts do not add up (economy: "unbalanced")
 ```
 
 ## WebSocket Events

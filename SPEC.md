@@ -20,13 +20,14 @@
   username: String,
   email: String,
   password: String (hashed),
-  balance: Number,        // Virtual cash (default: $100,000)
+  cash: Number,           // Virtual cash in whole cents (starts at $100,000)
   portfolio: [{
     symbol: String,
     quantity: Number,
-    avgPrice: Number
+    cost: Number          // Paid for these shares, in cents, including fees
   }],
   watchlist: [String],
+  lastResetAt: Date,
   createdAt: Date
 }
 ```
@@ -41,6 +42,10 @@
   change: Number,         // Daily change %
   volume: Number,
   sector: String,
+  ref: Number,            // Reference price, moved by chance and news
+  k: Number,              // How far one share moves the price
+  issued: Number,         // Shares issued by the treasury
+  makerShares: Number,    // Shares held by the market maker
   priceHistory: [{
     price: Number,
     timestamp: Date
@@ -56,8 +61,29 @@
   type: String,          // "buy" or "sell"
   quantity: Number,
   price: Number,
-  total: Number,
+  total: Number,         // Paid or received, including the fee
+  fee: Number,
   timestamp: Date
+}
+```
+
+### Account (the treasury and the market maker)
+```javascript
+{
+  _id: String,           // "treasury" or "maker"
+  cents: Number,
+  fees: Number           // Fees collected, in cents
+}
+```
+
+### LedgerEntry (never changed once written)
+```javascript
+{
+  kind: String,          // issue, grant, trade, topup, reset or convert
+  postings: [{ account: String, cents: Number, symbol: String, shares: Number }],  // each balances to zero
+  userId: ObjectId,
+  requestId: String,
+  createdAt: Date
 }
 ```
 
@@ -121,6 +147,13 @@
 - Sector-specific trends
 - Market events (news)
 - AI traders (optional)
+
+### 10. Economy
+- A treasury issues all money and shares; a market maker is the other side of every trade
+- Price = reference price × e^(k × shares the market maker has sold)
+- 0.2% spread and a 0.1% fee on each side; at most $200,000 into one company
+- A 20% move from the day's open halts a company until the next day
+- With real prices there are no costs, price effects, limits or halts
 
 ## UI/UX Design
 

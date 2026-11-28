@@ -2,26 +2,31 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const Stock = require('../models/Stock');
+const pricing = require('../services/pricing');
+const { nextResetAt } = require('../services/resetService');
 const { auth } = require('../middleware/auth');
 const { executeTrade } = require('../services/tradeService');
 const valuation = require('../services/valuationService');
-const { STARTING_BALANCE, RESET_THRESHOLD } = require('../config/game');
+const { STARTING_BALANCE, RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
-const { roundMoney, percent } = require('../utils/money');
+const { roundMoney, percent, fromCents } = require('../utils/money');
 const validate = require('../utils/validate');
 
+// currentValue is what selling the holding now would pay; invested includes buying fees
 const describeHolding = (item, stock) => {
-  const currentPrice = stock?.price ?? item.avgPrice;
-  const currentValue = roundMoney(currentPrice * item.quantity);
-  const invested = roundMoney(item.avgPrice * item.quantity);
+  const invested = fromCents(item.cost);
+  const avgPrice = invested / item.quantity;
+  const currentPrice = stock?.price ?? avgPrice;
+  const currentValue = fromCents(valuation.sellValue(item, stock));
   const pnl = roundMoney(currentValue - invested);
   return {
     symbol: item.symbol,
     name: item.name,
     sector: stock?.sector ?? null,
     quantity: item.quantity,
-    avgPrice: item.avgPrice,
+    avgPrice,
     currentPrice,
+    halted: stock ? pricing.isHalted(stock) : false,
     currentValue,
     invested,
     pnl,
@@ -41,9 +46,11 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   const totalPnL = roundMoney(totalValue - STARTING_BALANCE);
   const dailyPnL = roundMoney(totalValue - baseline);
 
+  const wait = nextResetAt(user);
+
   res.json({
     portfolio,
-    balance: user.balance,
+    balance: fromCents(user.cash),
     totalValue,
     totalInvested: roundMoney(portfolio.reduce((sum, p) => sum + p.invested, 0)),
     totalPnL,
@@ -52,22 +59,30 @@ router.get('/', auth, asyncHandler(async (req, res) => {
     dailyPnLPercent: percent(dailyPnL, baseline),
     initialBalance: STARTING_BALANCE,
     resetThreshold: RESET_THRESHOLD,
-    canReset: totalValue < RESET_THRESHOLD
+    canReset: totalValue < RESET_THRESHOLD && !wait,
+    nextResetAt: wait,
+    positionLimit: pricing.isLive() ? null : ECONOMY.positionLimit
   });
 }));
 
-// Buy or sell at the server's current price
+// The most a buyer will pay, or the least a seller will accept
+const worstTotalOf = (value) => {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e12) {
+    throw new HttpError(400, 'worstTotal must be an amount in dollars');
+  }
+  return value;
+};
+
+// Buy from, or sell to, the market maker
 const trade = (side) => asyncHandler(async (req, res) => {
   const symbol = validate.symbol(req.body.symbol);
   const quantity = validate.quantity(req.body.quantity);
   const requestId = validate.optionalText(req.body.requestId, 'requestId', { min: 8, max: 64 });
 
-  const stock = await Stock.findOne({ symbol }, 'symbol name price').lean();
-  if (!stock) {
-    throw new HttpError(404, 'Stock not found');
-  }
+  const worstTotal = worstTotalOf(req.body.worstTotal);
 
-  const { transaction, balance } = await executeTrade(req.user.id, { stock, side, quantity, requestId });
+  const { transaction, balance } = await executeTrade(req.user.id, { symbol, side, quantity, requestId, worstTotal });
   valuation.clearCache();
 
   res.json({
@@ -77,6 +92,7 @@ const trade = (side) => asyncHandler(async (req, res) => {
       name: transaction.name,
       quantity: transaction.quantity,
       price: transaction.price,
+      fee: transaction.fee,
       total: transaction.total,
       realizedPnl: transaction.realizedPnl
     },
@@ -92,7 +108,7 @@ router.get('/:symbol', auth, asyncHandler(async (req, res) => {
   const symbol = validate.symbol(req.params.symbol);
   const [user, stock] = await Promise.all([
     User.findById(req.user.id, 'portfolio').lean(),
-    Stock.findOne({ symbol }, 'symbol price changePercent sector').lean()
+    Stock.findOne({ symbol }, '-priceHistory').lean()
   ]);
   if (!stock) {
     throw new HttpError(404, 'Stock not found');

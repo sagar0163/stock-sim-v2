@@ -1,57 +1,163 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const Stock = require('../models/Stock');
+const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
+const ledger = require('./ledger');
+const pricing = require('./pricing');
+const economy = require('./economyService');
+const { ECONOMY } = require('../config/game');
+const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
-const { roundMoney } = require('../utils/money');
+const { roundMoney, toCents, fromCents } = require('../utils/money');
 
-// Applies a buy to the user and returns the transaction record
-const applyBuy = (user, stock, quantity) => {
-  const total = roundMoney(stock.price * quantity);
-  if (user.balance < total) {
-    throw new HttpError(400, 'Insufficient funds');
+const dollars = (amount) => `$${amount.toLocaleString('en-US')}`;
+
+// Why this order cannot be placed, or the terms on which it can
+const review = (user, stock, side, quantity) => {
+  if (!pricing.isListed(stock)) throw new HttpError(503, 'This stock is not open for trading yet');
+  if (pricing.isHalted(stock)) {
+    throw new HttpError(409, `${stock.symbol} reached today's price limit, so trading in it stops until tomorrow`);
   }
-  user.balance = roundMoney(user.balance - total);
-
   const holding = user.portfolio.find((p) => p.symbol === stock.symbol);
-  if (holding) {
-    const shares = holding.quantity + quantity;
-    holding.avgPrice = (holding.avgPrice * holding.quantity + total) / shares;
-    holding.quantity = shares;
-  } else {
-    user.portfolio.push({ symbol: stock.symbol, name: stock.name, quantity, avgPrice: stock.price });
+  if (side === 'sell' && !(holding?.quantity >= quantity)) throw new HttpError(400, 'Insufficient shares');
+
+  const terms = pricing.quote(stock, side, quantity);
+  if (side === 'buy') {
+    if (user.cash < terms.total) throw new HttpError(400, 'Insufficient funds');
+    if (!pricing.isLive()) {
+      if ((holding?.cost || 0) + terms.total > toCents(ECONOMY.positionLimit)) {
+        throw new HttpError(400, `You can put at most ${dollars(ECONOMY.positionLimit)} into one company`);
+      }
+      if (stock.makerShares < quantity) throw new HttpError(400, 'Not enough shares are for sale');
+    }
   }
-  return { type: 'buy', total };
+  if (!pricing.isLive()) {
+    const { upper, lower } = pricing.limits(pricing.openOf(stock));
+    const after = pricing.priceOf(terms.midAfter);
+    if (side === 'buy' ? after > upper : after < lower) {
+      throw new HttpError(409, `This order would move ${stock.symbol} past today's price limit. Try fewer shares.`);
+    }
+  }
+  return terms;
 };
 
-const applySell = (user, stock, quantity) => {
-  const holding = user.portfolio.find((p) => p.symbol === stock.symbol);
-  if (!holding || holding.quantity < quantity) {
-    throw new HttpError(400, 'Insufficient shares');
-  }
-  const total = roundMoney(stock.price * quantity);
-  const realizedPnl = roundMoney(total - holding.avgPrice * quantity);
-  user.balance = roundMoney(user.balance + total);
+// Moves the money and shares of one reviewed order. Changes the user document, which the
+// caller saves in the same database transaction; returns the transaction record.
+const fill = async ({ user, stock, side, quantity, terms, requestId, session }) => {
+  const { symbol, name } = stock;
+  const player = String(user._id);
+  const buying = side === 'buy';
+  const direction = buying ? 1 : -1;
+  const holding = user.portfolio.find((p) => p.symbol === symbol);
+  const record = { type: side, total: fromCents(terms.total), fee: fromCents(terms.fee) };
 
-  holding.quantity -= quantity;
-  if (holding.quantity === 0) {
-    user.portfolio = user.portfolio.filter((p) => p.symbol !== stock.symbol);
+  const maker = await Account.findById('maker').session(session).lean();
+  // Real prices have no supply limit, so the treasury issues any shares that are missing
+  if (buying && stock.makerShares < quantity) {
+    const shares = quantity - stock.makerShares;
+    await ledger.post({
+      kind: 'topup',
+      postings: [{ account: 'treasury', symbol, shares: -shares }, { account: 'maker', symbol, shares }]
+    }, session);
+    stock.makerShares += shares;
+    stock.issued += shares;
   }
-  return { type: 'sell', total, realizedPnl };
+  // A player's sale is never refused because the market maker is short of cash
+  if (!buying && (maker?.cents || 0) < terms.gross) {
+    const cents = terms.gross - (maker?.cents || 0);
+    await ledger.post({
+      kind: 'topup',
+      postings: [{ account: 'treasury', cents: -cents }, { account: 'maker', cents }]
+    }, session);
+  }
+
+  user.cash -= direction * terms.total;
+  if (buying) {
+    if (holding) {
+      holding.quantity += quantity;
+      holding.cost += terms.total;
+    } else {
+      user.portfolio.push({ symbol, name, quantity, cost: terms.total });
+    }
+  } else {
+    const cost = Math.round((holding.cost * quantity) / holding.quantity);
+    record.realizedPnl = fromCents(terms.total - cost);
+    holding.quantity -= quantity;
+    holding.cost -= cost;
+    if (holding.quantity === 0) user.portfolio = user.portfolio.filter((p) => p.symbol !== symbol);
+  }
+
+  await ledger.post({
+    kind: 'trade',
+    userId: user._id,
+    requestId,
+    postings: [
+      { account: player, cents: -direction * terms.total, symbol, shares: direction * quantity },
+      { account: 'maker', cents: direction * terms.gross, symbol, shares: -direction * quantity },
+      { account: 'treasury', cents: terms.fee }
+    ]
+  }, session);
+  if (terms.fee) await Account.updateOne({ _id: 'treasury' }, { $inc: { fees: terms.fee } }, { session });
+
+  // The order moves the price
+  const after = { ...stock, makerShares: stock.makerShares - direction * quantity };
+  const date = pricing.dayKey();
+  if (pricing.isLive()) {
+    // The real price stays put; the reference price absorbs the change in shares sold
+    await Stock.updateOne(
+      { _id: stock._id },
+      { ref: pricing.refFor(stock.price, stock.k, pricing.netSold(after)) },
+      { session }
+    );
+  } else {
+    const price = pricing.priceOf(terms.midAfter);
+    const dayOpen = pricing.openOf(stock, date);
+    const change = roundMoney(price - dayOpen);
+    await Stock.updateOne({ _id: stock._id }, {
+      price,
+      previousPrice: stock.price,
+      dayOpen,
+      dayDate: date,
+      change,
+      changePercent: roundMoney((change / dayOpen) * 100),
+      lastUpdated: new Date()
+    }, { session });
+  }
+
+  return new Transaction({
+    ...record,
+    requestId,
+    userId: user._id,
+    symbol,
+    name,
+    quantity,
+    price: roundMoney(fromCents(terms.gross) / quantity),
+    balanceAfter: fromCents(user.cash)
+  });
+};
+
+const loadStock = async (symbol, session) => {
+  const stock = await Stock.findOne({ symbol }, '-priceHistory').session(session).lean();
+  if (!stock) throw new HttpError(404, 'Stock not found');
+  return stock;
 };
 
 const replay = (transaction, order) => {
-  if (transaction.symbol !== order.stock.symbol || transaction.type !== order.side || transaction.quantity !== order.quantity) {
+  if (transaction.symbol !== order.symbol || transaction.type !== order.side || transaction.quantity !== order.quantity) {
     throw new HttpError(409, 'This request id was already used for a different order');
   }
   return { transaction, balance: transaction.balanceAfter, replayed: true };
 };
 
-// Saves the player's cash and holdings together with the transaction record, or neither.
-// MongoDB runs the callback again after a write conflict, so it only changes
+// Saves the cash, shares, price, ledger entry and history of one order together, or none
+// of them. MongoDB runs the callback again after a write conflict, so it only changes
 // documents it loads itself: no responses, events or other side effects.
-const executeTrade = async (userId, order) => {
-  const { stock, side, quantity, requestId } = order;
-  const apply = side === 'buy' ? applyBuy : applySell;
+//
+// order: { symbol, side, quantity, requestId, worstTotal }
+// worstTotal is the most a buyer will pay, or the least a seller will accept, in dollars.
+const executeTrade = (userId, order) => exclusive(async () => {
+  const { symbol, side, quantity, requestId, worstTotal } = order;
   let result;
 
   const attempt = () => mongoose.connection.transaction(async (session) => {
@@ -63,27 +169,24 @@ const executeTrade = async (userId, order) => {
       }
     }
 
+    economy.assertSound();
     const user = await User.findById(userId).session(session);
-    if (!user) {
-      throw new HttpError(404, 'User not found');
-    }
+    if (!user) throw new HttpError(404, 'User not found');
+    const stock = await loadStock(symbol, session);
 
-    const record = apply(user, stock, quantity);
-    const transaction = new Transaction({
-      ...record,
-      requestId,
-      userId: user._id,
-      symbol: stock.symbol,
-      name: stock.name,
-      quantity,
-      price: stock.price,
-      balanceAfter: user.balance
-    });
+    const terms = review(user, stock, side, quantity);
+    if (worstTotal !== undefined) {
+      const worst = toCents(worstTotal);
+      if (side === 'buy' ? terms.total > worst : terms.total < worst) {
+        throw new HttpError(409, `The price moved. This order now comes to ${dollars(fromCents(terms.total))}.`);
+      }
+    }
+    const transaction = await fill({ user, stock, side, quantity, terms, requestId, session });
 
     await user.save({ session });
     await transaction.save({ session });
 
-    result = { transaction, balance: user.balance, replayed: false };
+    result = { transaction, balance: fromCents(user.cash), replayed: false };
   });
 
   try {
@@ -95,6 +198,6 @@ const executeTrade = async (userId, order) => {
   }
 
   return result;
-};
+});
 
-module.exports = { executeTrade };
+module.exports = { executeTrade, review, fill, loadStock };

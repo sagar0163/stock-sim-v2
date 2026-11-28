@@ -3,13 +3,37 @@ const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
+const pricing = require('../services/pricing');
+const { roundMoney } = require('../utils/money');
 
-// Changes prices and keeps the day's change figures in step, to whole cents
-const scalePrices = (filter, factor) => Stock.updateMany(filter, [
-  { $set: { previousPrice: '$price', price: { $max: [0.01, { $round: [{ $multiply: ['$price', factor] }, 2] }] } } },
-  { $set: { change: { $round: [{ $subtract: ['$price', '$dayOpen'] }, 2] } } },
-  { $set: { changePercent: { $cond: [{ $gt: ['$dayOpen', 0] }, { $round: [{ $multiply: [{ $divide: ['$change', '$dayOpen'] }, 100] }, 2] }, 0] } } }
-]);
+// Sets new prices, keeping the day's change figures and the market maker's figures in step.
+// With `reprice`, the effect of orders on the price is also re-based on the new price.
+const setPrices = async (filter, priceFor, { reprice = false, clearHistory = false } = {}) => {
+  const stocks = await Stock.find(filter, '-priceHistory').lean();
+  if (!stocks.length) return;
+  await Stock.bulkWrite(stocks.map((stock) => {
+    const price = pricing.priceOf(priceFor(stock));
+    const dayOpen = reprice ? price : stock.dayOpen;
+    const change = roundMoney(price - dayOpen);
+    const k = reprice ? pricing.impactFor(price) : stock.k;
+    return {
+      updateOne: {
+        filter: { _id: stock._id },
+        update: {
+          price,
+          previousPrice: reprice ? price : stock.price,
+          dayOpen,
+          change,
+          changePercent: dayOpen > 0 ? roundMoney((change / dayOpen) * 100) : 0,
+          ...(pricing.isListed(stock) && { k, ref: pricing.refFor(price, k, pricing.netSold(stock)) }),
+          ...(clearHistory && { priceHistory: [] })
+        }
+      }
+    };
+  }));
+};
+
+const scalePrices = (filter, factor) => setPrices(filter, (stock) => stock.price * factor);
 
 const commands = {
   'list': async () => {
@@ -24,14 +48,7 @@ const commands = {
   },
   
   'reset': async () => {
-    await Stock.updateMany({}, {
-      price: 100,
-      previousPrice: 100,
-      dayOpen: 100,
-      change: 0,
-      changePercent: 0,
-      priceHistory: []
-    });
+    await setPrices({}, () => 100, { reprice: true, clearHistory: true });
     console.log('✅ All stock prices reset to $100');
   },
   

@@ -1,6 +1,8 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const Stock = require('../models/Stock');
+const LedgerEntry = require('../models/LedgerEntry');
+const economy = require('../services/economyService');
 const connectDB = require('../config/db');
 const { normalizeSector } = require('../config/game');
 const fs = require('fs');
@@ -9,6 +11,14 @@ const path = require('path');
 const seedDB = async () => {
   try {
     await connectDB();
+
+    // Replacing the companies would leave players holding shares that no longer exist
+    if (await LedgerEntry.exists({})) {
+      throw new Error('The market is already open, so its stocks cannot be replaced. To start over, drop the database first.');
+    }
+    if (await economy.needsMigration()) {
+      throw new Error('Existing accounts need converting first. Run "npm run migrate".');
+    }
     
     // Use the fetched S&P 500 list if present, otherwise the bundled default stocks
     const sp500Path = path.join(__dirname, '../data/sp500.json');
@@ -46,6 +56,8 @@ const seedDB = async () => {
     console.log('🗑️  Cleared existing stocks');
     await Stock.insertMany(stocksWithHistory);
     console.log(`✅ Successfully seeded ${STOCKS.length} stocks!`);
+    await economy.open();
+    console.log('🏦 Market opened');
     
     process.exit(0);
   } catch (error) {

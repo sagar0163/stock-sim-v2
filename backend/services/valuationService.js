@@ -1,12 +1,13 @@
 const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Snapshot = require('../models/Snapshot');
+const pricing = require('./pricing');
 const { STARTING_BALANCE } = require('../config/game');
-const { roundMoney, percent } = require('../utils/money');
+const { roundMoney, percent, fromCents } = require('../utils/money');
 
 const CACHE_MS = 10000;
 
-const dayKey = (date = new Date()) => date.toISOString().slice(0, 10);
+const { dayKey } = pricing;
 
 // Weeks start on Monday (UTC)
 const weekStartKey = (now = new Date()) => {
@@ -17,13 +18,17 @@ const weekStartKey = (now = new Date()) => {
 
 const loadPrices = async (symbols) => {
   const filter = symbols ? { symbol: { $in: symbols } } : {};
-  const stocks = await Stock.find(filter, 'symbol price changePercent sector').lean();
+  const stocks = await Stock.find(filter, 'symbol price changePercent sector dayOpen dayDate ref k issued makerShares').lean();
   return new Map(stocks.map((s) => [s.symbol, s]));
 };
 
-const totalValue = (user, prices) => roundMoney(user.portfolio.reduce(
-  (sum, item) => sum + (prices.get(item.symbol)?.price ?? item.avgPrice) * item.quantity,
-  user.balance
+// What a holding would fetch if sold to the market maker now, in cents
+const sellValue = (item, stock) => (stock ? pricing.quote(stock, 'sell', item.quantity).total : item.cost);
+
+// Cash plus what every holding would fetch now, in dollars
+const totalValue = (user, prices) => fromCents(user.portfolio.reduce(
+  (sum, item) => sum + sellValue(item, prices.get(item.symbol)),
+  user.cash
 ));
 
 // The value a player had when the period began. New players began with the starting cash.
@@ -37,7 +42,7 @@ const baselineFor = (snapshots, userId, fromKey) => {
 const recordSnapshots = async () => {
   const date = dayKey();
   const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
-  const users = (await User.find({}, 'balance portfolio').lean()).filter((u) => !have.has(String(u._id)));
+  const users = (await User.find({}, 'cash portfolio').lean()).filter((u) => !have.has(String(u._id)));
   if (!users.length) return 0;
 
   const prices = await loadPrices();
@@ -64,7 +69,7 @@ const computeStandings = async () => {
   await recordSnapshots();
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({}, 'username balance portfolio resets createdAt').lean(),
+    User.find({}, 'username cash portfolio resets createdAt').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);
@@ -122,6 +127,6 @@ const rank = (standings, period) => [...standings]
   .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));
 
 module.exports = {
-  getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue,
+  getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue, sellValue,
   clearCache, dayKey, weekStartKey
 };

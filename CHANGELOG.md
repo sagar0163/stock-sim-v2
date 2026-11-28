@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - Unreleased
+
+**Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.
+
+### Added
+- A closed economy: a treasury issues all money and shares, a market maker is the other side of every trade, and every movement is recorded in a double-entry ledger.
+- Orders move prices. Order forms and held buttons show what you will pay or receive, the fee and the price afterwards.
+- A "Where the money is" summary on the leaderboard, and `GET /api/market/economy`.
+- `GET /api/stocks/:symbol/quote`, and an optional `worstTotal` that refuses an order if the price has moved too far.
+- A check every minute that stops trading if the accounts do not add up.
+- `npm run migrate` to convert accounts from 2.0, with a `--dry-run` option.
+
+### Changed
+- **Breaking:** money is stored in whole cents, and 2.0 databases must be converted.
+- **Breaking:** trading in simulated mode costs a 0.2% spread and a 0.1% fee on each side.
+- A player can put at most $200,000 into one company.
+- A company that reaches the 20% daily limit cannot be bought or sold until the next day.
+- Holdings and total value are measured as what selling now would pay.
+- Starting again is limited to once a week.
+- `npm run seed` only works on a database whose market has not opened.
+
 ## [2.0.0] - Unreleased
 
 ### Added

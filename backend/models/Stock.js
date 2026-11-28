@@ -23,6 +23,12 @@ const stockSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  // The market maker's pricing (see services/pricing.js). Missing until the stock is listed.
+  ref: Number,
+  k: Number,
+  // Shares in existence, and how many of them the market maker holds
+  issued: Number,
+  makerShares: Number,
   previousPrice: {
     type: Number,
     default: 0
