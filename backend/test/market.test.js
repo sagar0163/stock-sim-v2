@@ -6,6 +6,17 @@ const { nextPrice } = require('../services/marketSimulator');
 const { MARKET, SECTORS, normalizeSector } = require('../config/game');
 const defaultStocks = require('../seed-data/default-stocks.json');
 
+// Repeatable normal random numbers (mulberry32 and Box-Muller)
+const seededGaussian = (seed) => {
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  return () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+};
+
 describe('price movement', () => {
   it('stays within the daily limit however long it runs', () => {
     for (const shock of [10, -10]) {
@@ -15,10 +26,42 @@ describe('price movement', () => {
     }
   });
 
-  it('moves in small steps and is pulled back towards the open', () => {
+  it('moves in small steps with no pull towards the open', () => {
     assert.ok(Math.abs(nextPrice(100, 100, 1) - 100) <= 0.1);
-    assert.ok(nextPrice(110, 100, 0) < 110);
-    assert.ok(nextPrice(90, 100, 0) > 90);
+    assert.equal(nextPrice(110, 100, 0), 110);
+    assert.equal(nextPrice(90, 100, 0), 90);
+  });
+
+  it('stops at the daily limit instead of bouncing back', () => {
+    for (const price of [80, 120, 70, 130]) {
+      for (const shock of [10, -10]) assert.equal(nextPrice(price, 100, shock), price);
+    }
+  });
+
+  it('gives no edge to buying below the open', () => {
+    const shock = seededGaussian(2026);
+    const days = 400;
+    const ticksPerDay = (24 * 60 * 60 * 1000) / MARKET.tickMs;
+    for (const dip of [0.015, 0.05, 0.19]) {
+      let total = 0;
+      for (let day = 0; day < days; day++) {
+        let price = 100;
+        let bought = null;
+        let value = 1;
+        for (let tick = 0; tick < ticksPerDay; tick++) {
+          price = nextPrice(price, 100, shock());
+          if (bought === null && price <= 100 * (1 - dip)) bought = price;
+          else if (bought !== null && price >= 100) {
+            value *= price / bought;
+            bought = null;
+          }
+        }
+        if (bought !== null) value *= price / bought;
+        total += value - 1;
+      }
+      // The old model earned about 14% a day with a 1.5% dip
+      assert.ok(Math.abs(total / days) < 0.01, `dip ${dip}: ${total / days}`);
+    }
   });
 
   it('never reaches zero and always uses whole cents', () => {
@@ -120,6 +163,22 @@ describe('market', () => {
     const ended = await t.request(`/api/market/events/${second.body._id}`, { method: 'DELETE', token: boss.token });
     assert.equal(ended.status, 200);
     assert.equal((await t.request('/api/market/events')).body.length, 0);
+  });
+
+  it('moves prices before the news can be read', async () => {
+    const original = t.Stock.bulkWrite;
+    let readable;
+    t.Stock.bulkWrite = async (...args) => {
+      readable = await t.MarketEvent.countDocuments();
+      return original.apply(t.Stock, args);
+    };
+    try {
+      await simulator.createEvent({ ...event, durationMs: 60000 });
+    } finally {
+      t.Stock.bulkWrite = original;
+    }
+    assert.equal(readable, 0);
+    assert.equal(await t.MarketEvent.countDocuments(), 1);
   });
 
   it('validates events', async () => {

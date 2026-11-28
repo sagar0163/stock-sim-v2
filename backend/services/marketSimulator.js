@@ -16,14 +16,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 const gaussian = () =>
   Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
-// The next simulated price: a small random step, pulled gently towards the day's open
+// The next simulated price: a random step with no pull in either direction, so that no
+// buying rule can expect to profit. A price that reaches the daily limit stays there until
+// the next day: if it bounced back, buying at the lower limit would be close to a sure win.
 const nextPrice = (price, dayOpen, shock = gaussian()) => {
-  const pull = MARKET.meanReversion * ((dayOpen - price) / dayOpen);
-  const moved = price * (1 + MARKET.tickVolatility * shock + pull);
-  // Events may take a price outside the daily limit; random steps never push it further out
-  const upper = Math.max(price, dayOpen * (1 + MARKET.dailyLimit));
-  const lower = Math.min(price, dayOpen * (1 - MARKET.dailyLimit));
-  return Math.max(0.01, roundMoney(Math.min(upper, Math.max(lower, moved))));
+  const upper = roundMoney(dayOpen * (1 + MARKET.dailyLimit));
+  const lower = roundMoney(dayOpen * (1 - MARKET.dailyLimit));
+  if (price >= upper || price <= lower) return price;
+  const moved = roundMoney(price * (1 + MARKET.tickVolatility * shock));
+  return Math.max(0.01, Math.min(upper, Math.max(lower, moved)));
 };
 
 const priceUpdate = (stock, price, dayOpen, date) => {
@@ -152,10 +153,11 @@ class MarketSimulator {
   // Saves a market event and, in simulated mode, moves the prices of its sectors
   async createEvent({ title, description, type, sectors, impact, durationMs, source = 'admin' }) {
     const event = await this.exclusive(async () => {
-      const saved = await MarketEvent.create({
+      const news = new MarketEvent({
         title, description, type, sectors, impact, source,
         endTime: new Date(Date.now() + durationMs)
       });
+      await news.validate();
 
       if (this.mode === 'simulated' && sectors.length && impact) {
         const date = today();
@@ -167,7 +169,8 @@ class MarketSimulator {
         });
         if (updates.length) await Stock.bulkWrite(updates);
       }
-      return saved;
+      // Saved after the prices move, so nobody can read the news and trade at the old price
+      return news.save();
     });
 
     if (this.io) this.io.emit('market-event', event.toObject());
