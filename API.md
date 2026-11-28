@@ -72,6 +72,7 @@ POST /api/portfolio/buy
 Headers: Authorization: Bearer <token>
 Body: { symbol: "AAPL", quantity: 10 }
 Response: { message, transaction, balance }
+Errors: 400 insufficient funds, 409 busy (nothing was saved; try again)
 ```
 
 #### Sell Stock
@@ -80,6 +81,7 @@ POST /api/portfolio/sell
 Headers: Authorization: Bearer <token>
 Body: { symbol: "AAPL", quantity: 5 }
 Response: { message, transaction, balance }
+Errors: 400 insufficient shares, 409 busy (nothing was saved; try again)
 ```
 
 ### Watchlist
