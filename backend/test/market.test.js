@@ -139,6 +139,53 @@ describe('market', () => {
     assert.equal(next.dayOpen, 150);
   });
 
+  it('moves companies together, more so within a sector', () => {
+    const random = seededGaussian(7);
+    let sameSector = 0;
+    let otherSector = 0;
+    let variance = 0;
+    const steps = 20000;
+    for (let i = 0; i < steps; i++) {
+      const shockFor = simulator.shocks(random);
+      const a = shockFor('Technology');
+      sameSector += a * shockFor('Technology');
+      otherSector += a * shockFor('Energy');
+      variance += a * a;
+    }
+    assert.ok(Math.abs(variance / steps - 1) < 0.05);
+    assert.ok(Math.abs(sameSector / steps - 0.5) < 0.05);
+    assert.ok(Math.abs(otherSector / steps - 0.3) < 0.05);
+  });
+
+  it('keeps a daily history with the market average', async () => {
+    const history = require('../services/historyService');
+    assert.equal(await history.backfill(simulator.shocks, 10), 10);
+    assert.equal(await history.backfill(simulator.shocks, 10), 0);
+    await simulator.tick();
+
+    const { status, body } = await t.request('/api/stocks/aapl/daily');
+    assert.equal(status, 200);
+    assert.equal(body.length, 11);
+    assert.deepEqual([...body].sort((a, b) => a.date.localeCompare(b.date)), body);
+    for (const day of body) {
+      assert.ok(day.low <= Math.min(day.open, day.close) && day.high >= Math.max(day.open, day.close), day.date);
+      assert.ok(day.market > 0);
+    }
+    // The invented days lead up to the price the market had
+    assert.equal(body[9].close, 100);
+
+    // The average moves by the mean of the companies' moves: one of six rising 12% is 2%
+    const before = body[10].market;
+    const now = (await t.Stock.findOne({ symbol: 'AAPL' }).lean()).price;
+    await t.setPrice('AAPL', now * 1.12);
+    await history.record();
+    const after = (await t.request('/api/stocks/AAPL/daily?days=2')).body[1];
+    assert.ok(Math.abs(after.market / before - 1.02) < 0.001, String(after.market / before));
+
+    assert.equal((await t.request('/api/stocks/ZZZZ/daily')).status, 404);
+    assert.equal((await t.request('/api/stocks/AAPL/daily?days=1')).status, 400);
+  });
+
   it('lets only administrators publish and end events', async () => {
     assert.equal((await t.request('/api/market/events', { method: 'POST', body: event })).status, 401);
     const player = await t.register();

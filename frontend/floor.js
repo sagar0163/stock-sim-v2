@@ -250,7 +250,7 @@ window.Floor = (() => {
   // 50 points matches guessing that nothing moves; closer than that earns more
   const scorePrediction = (call) => {
     if (call.actual.length < MIN_SAMPLES) return null;
-    const noise = call.start * 0.0002;
+    const noise = call.start * 0.00006;
     let mine = noise;
     let flat = noise;
     for (const { part, price } of call.actual) {
@@ -563,7 +563,7 @@ window.Floor = (() => {
     const lean = (symbol, history, direction) => {
       const from = history[history.length - 1];
       start(symbol, history, Array.from({ length: PREDICTION_STEPS },
-        (_, i) => from * (1 + (direction * 0.003 * (i + 1)) / PREDICTION_STEPS)));
+        (_, i) => from * (1 + (direction * 0.001 * (i + 1)) / PREDICTION_STEPS)));
     };
     const record = (symbol, price) => {
       const call = calls[symbol];

@@ -20,9 +20,9 @@ const newRequestId = () => (crypto.randomUUID
   ? crypto.randomUUID()
   : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
-const linePath = (values, width, height, pad = 2) => {
-  const min = Math.min(...values);
-  const span = Math.max(...values) - min || 1;
+const linePath = (values, width, height, pad = 2, bounds = values) => {
+  const min = Math.min(...bounds);
+  const span = Math.max(...bounds) - min || 1;
   const step = (width - pad * 2) / (values.length - 1);
   return values
     .map((v, i) => `${i ? 'L' : 'M'}${(pad + i * step).toFixed(1)},${(height - pad - ((v - min) / span) * (height - pad * 2)).toFixed(1)}`)
@@ -39,8 +39,9 @@ const SparkLine = {
   }
 };
 
+// Points are { price, timestamp }; daily ones also carry the average of all companies
 const PriceChart = {
-  props: { points: { type: Array, default: () => [] } },
+  props: { points: { type: Array, default: () => [] }, daily: Boolean },
   setup(props) {
     const hover = ref(null);
     return () => {
@@ -49,11 +50,19 @@ const PriceChart = {
       const values = points.map((p) => p.price);
       const low = Math.min(...values);
       const high = Math.max(...values);
-      const path = linePath(values, 600, 200, 4);
+      // The average is drawn from the same starting point, so the two can be compared
+      const market = props.daily && points.every((p) => p.market > 0)
+        ? points.map((p) => (values[0] * p.market) / points[0].market)
+        : null;
+      const bounds = market ? [...values, ...market] : values;
+      const path = linePath(values, 600, 200, 4, bounds);
+      const change = (list) => signedPercent((list[list.length - 1] / list[0] - 1) * 100);
       const direction = trend(values[values.length - 1] - values[0]);
       const index = hover.value === null ? values.length - 1 : Math.min(hover.value, values.length - 1);
       const x = 4 + (index * 592) / (values.length - 1);
-      const time = (p) => new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const time = (p) => (props.daily
+        ? new Date(p.timestamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' })
+        : new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       const track = (event) => {
         const box = event.currentTarget.getBoundingClientRect();
         const ratio = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
@@ -71,9 +80,14 @@ const PriceChart = {
         }, [
           h('path', { class: 'area', d: `${path}L596,200L4,200Z` }),
           h('path', { class: 'line', d: path }),
+          market ? h('path', { class: 'market-line', d: linePath(market, 600, 200, 4, bounds) }) : null,
           hover.value === null ? null : h('line', { class: 'cursor', x1: x, x2: x, y1: 0, y2: 200 })
         ]),
-        h('div', { class: 'chart-axis' }, [h('span', time(points[0])), h('span', time(points[points.length - 1]))])
+        h('div', { class: 'chart-axis' }, [h('span', time(points[0])), h('span', time(points[points.length - 1]))]),
+        market ? h('div', { class: 'chart-meta' }, [
+          h('span', `This company ${change(values)}`),
+          h('span', `All companies (dashed) ${change(market)}`)
+        ]) : null
       ]);
     };
   }
@@ -484,7 +498,11 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [] });
+    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0 });
+    // days is 0 for the last half hour, which follows live prices
+    const chartPoints = computed(() => (trade.days
+      ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
+      : trade.history));
     const dialog = ref(null);
     const selected = computed(() => quotes[trade.symbol] || null);
     const held = computed(() => holdings.value.find((p) => p.symbol === trade.symbol)?.quantity || 0);
@@ -509,15 +527,18 @@ createApp({
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [] });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [], daily: [], days: 0 });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
       if (!dialog.value.open) dialog.value.showModal();
       loadPortfolio();
       try {
-        const stock = await api('/stocks/' + encodeURIComponent(symbol));
-        if (trade.symbol === symbol) trade.history = stock.priceHistory;
+        const [stock, daily] = await Promise.all([
+          api('/stocks/' + encodeURIComponent(symbol)),
+          api(`/stocks/${encodeURIComponent(symbol)}/daily`)
+        ]);
+        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily });
       } catch (error) {
         report(error);
       }
@@ -704,7 +725,7 @@ createApp({
       ranks, loadRanks, awards, earnedCount, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
-      note, newsNote, concentration,
+      note, newsNote, concentration, chartPoints,
       money, signedMoney, signedPercent, trend, arrow, when
     };
   }

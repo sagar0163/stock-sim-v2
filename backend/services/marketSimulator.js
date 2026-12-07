@@ -3,6 +3,7 @@ const MarketEvent = require('../models/MarketEvent');
 const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
 const pricing = require('./pricing');
+const history = require('./historyService');
 const { MARKET, SECTORS } = require('../config/game');
 const { roundMoney } = require('../utils/money');
 const { exclusive } = require('../utils/queue');
@@ -13,11 +14,26 @@ const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpe
 // Quotes fetched per tick in live mode; the free tier allows 60 a minute
 const LIVE_QUOTES_PER_TICK = 4;
 
-const PRICE_FIELDS = 'symbol price dayOpen dayDate ref k issued makerShares';
+const PRICE_FIELDS = 'symbol sector price dayOpen dayDate ref k issued makerShares';
 
 // Standard normal random number (Box-Muller)
 const gaussian = () =>
   Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+
+// The random moves of one step. Companies move partly with the whole market and with their
+// sector, so each call of the result returns a standard normal number that is related to
+// the others.
+const shocks = (random = gaussian) => {
+  const { marketShare, sectorShare } = MARKET;
+  const market = random();
+  const sectors = new Map();
+  return (sector) => {
+    if (!sectors.has(sector)) sectors.set(sector, random());
+    return Math.sqrt(marketShare) * market
+      + Math.sqrt(sectorShare) * sectors.get(sector)
+      + Math.sqrt(1 - marketShare - sectorShare) * random();
+  };
+};
 
 // The next simulated price, unrounded: a random step with no pull in either direction, so
 // that no buying rule can expect to profit. A price that reaches the daily limit stays there
@@ -113,6 +129,7 @@ class MarketSimulator {
       const date = pricing.dayKey();
       const stocks = await Stock.find({}, PRICE_FIELDS).lean();
       const updates = [];
+      const shockFor = shocks();
 
       for (const stock of stocks) {
         if (quotes) {
@@ -122,11 +139,12 @@ class MarketSimulator {
         } else {
           const dayOpen = pricing.openOf(stock, date);
           const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-          updates.push(priceUpdate(stock, nextPrice(mid, dayOpen), dayOpen, date));
+          updates.push(priceUpdate(stock, nextPrice(mid, dayOpen, shockFor(stock.sector)), dayOpen, date));
         }
       }
 
       if (updates.length) await Stock.bulkWrite(updates, { ordered: false });
+      await history.record(date);
     });
 
     await this.broadcast();
@@ -203,4 +221,5 @@ class MarketSimulator {
 
 module.exports = new MarketSimulator();
 module.exports.nextPrice = nextPrice;
+module.exports.shocks = shocks;
 module.exports.LIST_FIELDS = LIST_FIELDS;

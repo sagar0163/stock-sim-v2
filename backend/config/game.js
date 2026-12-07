@@ -25,8 +25,14 @@ const ECONOMY = {
 
 const MARKET = {
   tickMs: 5000,
-  // Standard deviation of one tick's random move (0.0005 = 0.05%, about 1.3% an hour)
-  tickVolatility: 0.0005,
+  // Standard deviation of one tick's random move (0.00015 = 0.015%, about 2% a day)
+  tickVolatility: 0.00015,
+  // How much of a move is shared: by every company, and by companies in one sector.
+  // The rest is the company's own.
+  marketShare: 0.3,
+  sectorShare: 0.2,
+  // Days of invented history created for a simulated market that has none
+  backfillDays: 365,
   // A price that moves this far from the day's open stops until the next day
   dailyLimit: 0.2,
   // About half an hour of price points at the default tick

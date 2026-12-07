@@ -17,12 +17,14 @@ const MarketEvent = require('../../models/MarketEvent');
 const Account = require('../../models/Account');
 const LedgerEntry = require('../../models/LedgerEntry');
 const Benchmark = require('../../models/Benchmark');
+const DailyBar = require('../../models/DailyBar');
+const MarketIndex = require('../../models/MarketIndex');
 const valuation = require('../../services/valuationService');
 const economy = require('../../services/economyService');
 const ledger = require('../../services/ledger');
 const pricing = require('../../services/pricing');
 
-const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark];
+const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex];
 
 // Every test file uses its own database, which is deleted afterwards
 const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';

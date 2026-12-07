@@ -42,6 +42,14 @@ Response: { id, username, email, role, balance, portfolio, watchlist, resets }
 
 ### Stocks
 
+#### Daily History
+```
+GET /api/stocks/:symbol/daily?days=365
+days: 2 to 365
+Response: [{ date, open, high, low, close, market }], oldest first, one per day (UTC)
+market: the level of the average of all companies that day, for comparison
+```
+
 #### Get All Stocks
 ```
 GET /api/stocks?sector=Technology&sort=gainers&page=1&limit=20
