@@ -137,6 +137,7 @@ createApp({
       note.value = null;
       portfolio.value = null;
       watchlist.value = [];
+      Object.assign(orders, { open: [], closed: [] });
       history.items = [];
       awards.value = [];
       menuOpen.value = false;
@@ -300,6 +301,29 @@ createApp({
       history.items = [];
       toast(data.message, 'success');
       await loadPortfolio();
+    });
+
+    // ---------- waiting orders ----------
+    const orders = reactive({ open: [], closed: [] });
+    const orderText = (o) => (o.type === 'stop'
+      ? `Stop-loss: sell ${o.quantity} ${o.symbol} if it falls to ${money(o.price)}`
+      : `Limit: ${o.side} ${o.quantity} ${o.symbol} at ${money(o.price)} or ${o.side === 'buy' ? 'less' : 'more'}`);
+    // Tells the player about orders that finished since the last load
+    const loadOrders = () => run('orders', async () => {
+      const waiting = new Set(orders.open.map((o) => o._id));
+      const data = await api('/orders');
+      const finished = data.closed.filter((o) => waiting.has(o._id) && o.status !== 'cancelled');
+      Object.assign(orders, data);
+      for (const o of finished) {
+        if (o.status === 'filled') toast(`Order done: ${o.side === 'buy' ? 'bought' : 'sold'} ${o.quantity} ${o.symbol} at ${money(o.filledPrice)}`, 'success');
+        else toast(`Order for ${o.symbol} was not carried out: ${o.reason}`, 'error');
+      }
+      if (finished.length) refreshAfterTrade();
+    });
+    const cancelOrder = (id) => run('cancel', async () => {
+      await api('/orders/' + id, { method: 'DELETE' });
+      toast('Order cancelled');
+      await loadOrders();
     });
 
     // ---------- watchlist ----------
@@ -498,7 +522,7 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0 });
+    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
     // days is 0 for the last half hour, which follows live prices
     const chartPoints = computed(() => (trade.days
       ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
@@ -523,11 +547,39 @@ createApp({
       }
       return '';
     });
-    watch(() => [trade.side, trade.quantity], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
+    watch(() => [trade.side, trade.quantity, trade.kind], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
+    watch(() => trade.side, (side) => { if (side === 'buy' && trade.kind === 'stop') trade.kind = 'market'; });
+    // A starting suggestion: the present price, or 5% under it for a stop-loss
+    watch(() => trade.kind, (kind) => {
+      if (kind !== 'market' && selected.value) trade.target = round(selected.value.price * (kind === 'stop' ? 0.95 : 1));
+    });
+    const orderProblem = computed(() => {
+      if (!Number.isInteger(trade.quantity) || trade.quantity < 1) return 'Enter a whole number of shares.';
+      if (!(trade.target >= 0.01)) return 'Enter a price.';
+      if (trade.side === 'sell' && trade.quantity > held.value) return `You hold ${held.value} shares.`;
+      if (trade.kind === 'stop' && trade.target >= selected.value?.price) return 'A stop-loss price must be below the present price.';
+      return '';
+    });
+    const placeOrder = async () => {
+      if (trade.busy) return;
+      trade.busy = true;
+      trade.error = '';
+      const { symbol, side, kind: type, quantity, target: price } = trade;
+      try {
+        await api('/orders', { method: 'POST', body: { symbol, side, type, quantity, price } });
+        closeTrade();
+        toast('Order placed. It is listed under Portfolio.', 'success');
+        await loadOrders();
+      } catch (error) {
+        if (!error.silent) trade.error = error.message;
+      } finally {
+        trade.busy = false;
+      }
+    };
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [], daily: [], days: 0 });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
@@ -569,13 +621,16 @@ createApp({
       const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal } });
       user.value.balance = data.balance;
       onFilled?.();
-      await loadPortfolio();
+      await refreshAfterTrade();
       const held = holdings.value.find((p) => p.symbol === symbol);
       note.value = Learn.tradeNote({
         side, transaction: data.transaction, priceBefore, priceAfter, averageCost, money,
         costs: market.costs,
         share: held && totals.value?.value ? (held.currentValue / totals.value.value) * 100 : 0
       });
+    };
+    const refreshAfterTrade = async () => {
+      await loadPortfolio();
       refreshView();
       loadAwards(true);
     };
@@ -629,7 +684,7 @@ createApp({
     const loaders = {
       dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); },
       market: loadStocks,
-      portfolio: loadPortfolio,
+      portfolio: () => { loadPortfolio(); loadOrders(); },
       leaderboard: () => { loadRanks(); loadEconomy(); },
       watchlist: loadWatchlist,
       history: () => loadHistory(),
@@ -641,6 +696,7 @@ createApp({
     const refresh = () => {
       loadStocks();
       loadPortfolio();
+      loadOrders();
       loadWatchlist();
       loadAwards();
       refreshView();
@@ -686,7 +742,10 @@ createApp({
           connected.value = false;
           predictions.voidAll();
         });
-        socket.on('market-update', applyUpdate);
+        socket.on('market-update', (updates) => {
+          applyUpdate(updates);
+          if (token.value && orders.open.length && !loading.orders) loadOrders();
+        });
         socket.on('market-event', (event) => {
           news.value = [event, ...news.value].slice(0, 20);
           if (event.impact) {
@@ -726,6 +785,7 @@ createApp({
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
       note, newsNote, concentration, chartPoints,
+      orders, orderText, cancelOrder, orderProblem, placeOrder,
       money, signedMoney, signedPercent, trend, arrow, when
     };
   }

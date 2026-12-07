@@ -15,7 +15,9 @@ window.Learn = (() => {
     comparison: ['Holding every company', 'What you would have if you had split your money equally across all companies and done nothing. Investors often compare themselves with the whole market like this.'],
     diversification: ['Spreading your money', 'Money in one company rises and falls with that company alone. Spreading it over several means one bad fall hurts less.'],
     maker: ['Market maker', 'The dealer on the other side of every trade here. It always quotes a price to buy and to sell.'],
-    sector: ['Sector', 'A group of companies in the same line of business, such as Energy or Healthcare.']
+    sector: ['Sector', 'A group of companies in the same line of business, such as Energy or Healthcare.'],
+    limit: ['Limit order', 'Waits until you can buy at your price or lower, or sell at your price or higher. You control the price, but it may never happen.'],
+    stop: ['Stop-loss order', 'Sells if the price falls to the level you set, to cap a loss. It sells at whatever is offered then, which can be lower if the price jumps.']
   };
 
   let count = 0;

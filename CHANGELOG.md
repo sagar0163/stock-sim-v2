@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - Help for learners: a note after each trade, an explanation under each headline, tap-to-explain terms, and a comparison with holding every company (`comparison` in `GET /api/portfolio`).
 
 - Charts for 1 month, 3 months and 1 year, with the average of all companies, and `GET /api/stocks/:symbol/daily`. A simulated market with no history is given an invented year.
+- Limit and stop-loss orders that wait for a price, listed under Portfolio, and `/api/orders`.
 
 ### Changed
 - Simulated companies move partly together, as a market and by sector, and swing about 2% a day instead of about 6%.

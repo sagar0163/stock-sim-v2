@@ -235,6 +235,20 @@
 
           <p v-if="holdings.length" class="glossary muted">What do these mean? <term name="averageCost"></term> <term name="sellsFor"></term> <term name="profit"></term></p>
 
+          <div v-if="orders.open.length || orders.closed.length" class="card versus">
+            <h3>Orders waiting for a price</h3>
+            <p v-if="!orders.open.length" class="muted">None waiting.</p>
+            <div v-for="o in orders.open" :key="o._id" class="line">
+              <span>{{ orderText(o) }}<small v-if="quotes[o.symbol]" class="muted"> · now {{ money(quotes[o.symbol].price) }}</small></span>
+              <button class="btn" @click="cancelOrder(o._id)">Cancel</button>
+            </div>
+            <details v-if="orders.closed.length">
+              <summary>Finished orders</summary>
+              <p v-for="o in orders.closed" :key="o._id" class="muted">{{ orderText(o) }} — {{ o.status === 'filled' ? 'done at ' + money(o.filledPrice) : o.status === 'failed' ? 'not carried out: ' + o.reason : 'cancelled' }}</p>
+            </details>
+            <p class="glossary muted">What do these mean? <term name="limit"></term> <term name="stop"></term></p>
+          </div>
+
           <div v-if="totals" class="card reset">
             <h3>Start again</h3>
             <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to $100,000, once a week. This sells your holdings, returns your cash to the treasury, deletes your trade history, and the leaderboard shows that you reset.</p>
@@ -458,12 +472,31 @@
         <price-chart :points="chartPoints" :daily="trade.days > 0"></price-chart>
         <small v-if="trade.days && market.mode === 'simulated'" class="muted">Past prices are made up by the game.</small>
 
-        <div class="tabs" role="group" aria-label="Order type">
+        <div class="tabs" role="group" aria-label="Buy or sell">
           <button :class="{ active: trade.side === 'buy' }" :aria-pressed="trade.side === 'buy'" @click="trade.side = 'buy'">Buy</button>
           <button :class="{ active: trade.side === 'sell' }" :aria-pressed="trade.side === 'sell'" @click="trade.side = 'sell'">Sell</button>
         </div>
 
-        <template v-if="!trade.review">
+        <label v-if="!trade.review">When
+          <select v-model="trade.kind">
+            <option value="market">Now, at the present price</option>
+            <option value="limit">Only at my price (limit)</option>
+            <option v-if="trade.side === 'sell'" value="stop">If the price falls (stop-loss)</option>
+          </select>
+        </label>
+
+        <template v-if="trade.kind !== 'market'">
+          <label>Shares <input v-model.number="trade.quantity" type="number" inputmode="numeric" min="1" step="1"></label>
+          <label>{{ trade.kind === 'stop' ? 'Sell if the price falls to' : trade.side === 'buy' ? 'Pay at most, per share' : 'Accept at least, per share' }}
+            <input v-model.number="trade.target" type="number" inputmode="decimal" min="0.01" step="0.01">
+          </label>
+          <p class="muted"><term :name="trade.kind">{{ trade.kind === 'stop' ? 'How a stop-loss works' : 'How a limit order works' }}</term> · You hold {{ held }} shares. Cash and shares are checked when it happens, not set aside now.</p>
+          <p v-if="orderProblem" class="error">{{ orderProblem }}</p>
+          <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
+          <button class="btn block" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="!!orderProblem || trade.busy" @click="placeOrder">{{ trade.busy ? 'Sending…' : 'Place ' + (trade.kind === 'stop' ? 'stop-loss' : 'limit ' + trade.side) + ' order' }}</button>
+        </template>
+
+        <template v-else-if="!trade.review">
           <label>Shares
             <span class="stepper">
               <button type="button" class="btn" aria-label="One share fewer" :disabled="trade.quantity <= 1" @click="trade.quantity--">−</button>

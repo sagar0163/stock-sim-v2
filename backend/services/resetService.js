@@ -4,6 +4,7 @@ const Stock = require('../models/Stock');
 const Transaction = require('../models/Transaction');
 const Snapshot = require('../models/Snapshot');
 const Benchmark = require('../models/Benchmark');
+const Order = require('../models/Order');
 const ledger = require('./ledger');
 const economy = require('./economyService');
 const valuation = require('./valuationService');
@@ -55,6 +56,7 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
   await Transaction.deleteMany({ userId: user._id }, { session });
   await Snapshot.deleteMany({ userId: user._id }, { session });
   await Benchmark.deleteMany({ userId: user._id }, { session });
+  await Order.deleteMany({ userId: user._id }, { session });
   await Snapshot.create([{ userId: user._id, date: valuation.dayKey(), value: fromCents(user.cash) }], { session });
 }));
 

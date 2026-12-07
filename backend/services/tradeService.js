@@ -154,10 +154,12 @@ const replay = (transaction, order) => {
 // of them. MongoDB runs the callback again after a write conflict, so it only changes
 // documents it loads itself: no responses, events or other side effects.
 //
-// order: { symbol, side, quantity, requestId, worstTotal }
+// order: { symbol, side, quantity, requestId, worstTotal, accept, onFill }
+// accept(terms) can refuse the price of a waiting order; onFill(session, transaction) saves
+// something else together with the trade.
 // worstTotal is the most a buyer will pay, or the least a seller will accept, in dollars.
 const executeTrade = (userId, order) => exclusive(async () => {
-  const { symbol, side, quantity, requestId, worstTotal } = order;
+  const { symbol, side, quantity, requestId, worstTotal, accept, onFill } = order;
   let result;
 
   const attempt = () => mongoose.connection.transaction(async (session) => {
@@ -175,6 +177,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
     const stock = await loadStock(symbol, session);
 
     const terms = review(user, stock, side, quantity);
+    if (accept && !accept(terms)) throw new HttpError(409, 'The price is not good enough for this order');
     if (worstTotal !== undefined) {
       const worst = toCents(worstTotal);
       if (side === 'buy' ? terms.total > worst : terms.total < worst) {
@@ -185,6 +188,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
 
     await user.save({ session });
     await transaction.save({ session });
+    if (onFill) await onFill(session, transaction);
 
     result = { transaction, balance: fromCents(user.cash), replayed: false };
   });

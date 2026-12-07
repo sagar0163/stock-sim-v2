@@ -4,6 +4,7 @@ const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
 const pricing = require('./pricing');
 const history = require('./historyService');
+const orders = require('./orderService');
 const { MARKET, SECTORS } = require('../config/game');
 const { roundMoney } = require('../utils/money');
 const { exclusive } = require('../utils/queue');
@@ -147,6 +148,8 @@ class MarketSimulator {
       await history.record(date);
     });
 
+    await orders.run();
+
     await this.broadcast();
   }
 
@@ -196,6 +199,8 @@ class MarketSimulator {
       return news.save();
     });
 
+    // News can carry a price past waiting orders
+    await orders.run();
     if (this.io) this.io.emit('market-event', event.toObject());
     await this.broadcast();
     return event;
