@@ -6,6 +6,23 @@ const RESET_THRESHOLD = 50000;
 
 const MAX_ORDER_QUANTITY = 1000000;
 
+// The closed economy. Money amounts are in dollars unless the name says cents.
+const ECONOMY = {
+  // Gap between what the market maker charges and what it pays, as a share of the price
+  spread: 0.002,
+  // Paid to the treasury on each side of a trade
+  feeRate: 0.001,
+  // How far one dollar of buying moves a price, as a share of it: $100,000 moves it 0.2%
+  impactPerDollar: 2e-8,
+  // Shares of each company the market maker starts with, by value
+  makerSharesValue: 5000000,
+  makerCash: 10000000,
+  // The most a player may have paid for the shares they hold in one company
+  positionLimit: 200000,
+  resetWaitMs: 7 * 24 * 60 * 60 * 1000,
+  checkIntervalMs: 60 * 1000
+};
+
 const MARKET = {
   tickMs: 5000,
   // Standard deviation of one tick's random move (0.0005 = 0.05%, about 1.3% an hour)
@@ -39,6 +56,7 @@ module.exports = {
   STARTING_BALANCE,
   RESET_THRESHOLD,
   MAX_ORDER_QUANTITY,
+  ECONOMY,
   MARKET,
   SECTORS,
   normalizeSector

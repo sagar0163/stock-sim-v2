@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const t = require('./helpers');
 const simulator = require('../services/marketSimulator');
 const { nextPrice } = require('../services/marketSimulator');
+const { priceOf } = require('../services/pricing');
 const { MARKET, SECTORS, normalizeSector } = require('../config/game');
 const defaultStocks = require('../seed-data/default-stocks.json');
 
@@ -64,9 +65,9 @@ describe('price movement', () => {
     }
   });
 
-  it('never reaches zero and always uses whole cents', () => {
+  it('never reaches zero, and shows whole cents', () => {
     assert.equal(nextPrice(0.01, 0.01, -50), 0.01);
-    const price = nextPrice(123.45, 120, 0.7);
+    const price = priceOf(nextPrice(123.45, 120, 0.7));
     assert.equal(price, Math.round(price * 100) / 100);
   });
 
@@ -126,9 +127,10 @@ describe('market', () => {
     assert.equal(stock.change, Math.round((stock.price - 100) * 100) / 100);
     assert.equal(stock.priceHistory.length, 5);
 
+    await t.setPrice('AAPL', 150);
     await t.Stock.updateOne({ symbol: 'AAPL' }, {
       priceHistory: Array.from({ length: MARKET.historyPoints }, () => ({ price: 100 })),
-      dayDate: '2000-01-01', price: 150
+      dayDate: '2000-01-01'
     });
     await simulator.tick();
     const next = await t.Stock.findOne({ symbol: 'AAPL' }).lean();
@@ -163,6 +165,17 @@ describe('market', () => {
     const ended = await t.request(`/api/market/events/${second.body._id}`, { method: 'DELETE', token: boss.token });
     assert.equal(ended.status, 200);
     assert.equal((await t.request('/api/market/events')).body.length, 0);
+  });
+
+  it('keeps news within the daily limit', async () => {
+    const boss = await admin();
+    await publish(boss, { ...event, impact: 20 });
+    assert.equal(await price('AAPL'), 120);
+    // Trading has stopped for the day, so later news leaves the price alone
+    await publish(boss, { ...event, impact: -10 });
+    assert.equal(await price('AAPL'), 120);
+    await simulator.tick();
+    assert.equal(await price('AAPL'), 120);
   });
 
   it('moves prices before the news can be read', async () => {

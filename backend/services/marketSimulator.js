@@ -2,32 +2,37 @@ const Stock = require('../models/Stock');
 const MarketEvent = require('../models/MarketEvent');
 const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
+const pricing = require('./pricing');
 const { MARKET, SECTORS } = require('../config/game');
 const { roundMoney } = require('../utils/money');
+const { exclusive } = require('../utils/queue');
 
-const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpen volume sector';
+// k, how strongly orders move the price, lets the web app show what an order will come to
+const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpen dayDate volume sector k';
 
 // Quotes fetched per tick in live mode; the free tier allows 60 a minute
 const LIVE_QUOTES_PER_TICK = 4;
 
-const today = () => new Date().toISOString().slice(0, 10);
+const PRICE_FIELDS = 'symbol price dayOpen dayDate ref k issued makerShares';
 
 // Standard normal random number (Box-Muller)
 const gaussian = () =>
   Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
-// The next simulated price: a random step with no pull in either direction, so that no
-// buying rule can expect to profit. A price that reaches the daily limit stays there until
-// the next day: if it bounced back, buying at the lower limit would be close to a sure win.
+// The next simulated price, unrounded: a random step with no pull in either direction, so
+// that no buying rule can expect to profit. A price that reaches the daily limit stays there
+// until the next day: if it bounced back, buying at the lower limit would be close to a sure win.
 const nextPrice = (price, dayOpen, shock = gaussian()) => {
-  const upper = roundMoney(dayOpen * (1 + MARKET.dailyLimit));
-  const lower = roundMoney(dayOpen * (1 - MARKET.dailyLimit));
-  if (price >= upper || price <= lower) return price;
-  const moved = roundMoney(price * (1 + MARKET.tickVolatility * shock));
+  const { upper, lower } = pricing.limits(dayOpen);
+  const shown = pricing.priceOf(price);
+  if (shown >= upper || shown <= lower) return price;
+  const moved = price * (1 + MARKET.tickVolatility * shock);
   return Math.max(0.01, Math.min(upper, Math.max(lower, moved)));
 };
 
-const priceUpdate = (stock, price, dayOpen, date) => {
+// Sets a stock's price from its new middle value, keeping the market maker's figures in step
+const priceUpdate = (stock, mid, dayOpen, date) => {
+  const price = pricing.priceOf(mid);
   const change = roundMoney(price - dayOpen);
   return {
     updateOne: {
@@ -35,6 +40,7 @@ const priceUpdate = (stock, price, dayOpen, date) => {
       update: {
         $set: {
           price,
+          ...(pricing.isListed(stock) && { ref: pricing.refFor(mid, stock.k, pricing.netSold(stock)) }),
           previousPrice: stock.price,
           dayOpen,
           dayDate: date,
@@ -58,7 +64,6 @@ class MarketSimulator {
     this.newsTimer = null;
     this.running = false;
     this.liveIndex = 0;
-    this.queue = Promise.resolve();
   }
 
   get mode() {
@@ -67,13 +72,6 @@ class MarketSimulator {
 
   setSocketIO(io) {
     this.io = io;
-  }
-
-  // Price changes run one at a time so that a tick cannot overwrite an event
-  exclusive(task) {
-    const result = this.queue.then(task);
-    this.queue = result.catch(() => {});
-    return result;
   }
 
   start(intervalMs = MARKET.tickMs) {
@@ -110,9 +108,10 @@ class MarketSimulator {
     // Quotes are fetched outside the lock because the network can be slow
     const quotes = this.mode === 'live' ? await this.fetchQuotes() : null;
 
-    await this.exclusive(async () => {
-      const date = today();
-      const stocks = await Stock.find({}, 'symbol price dayOpen dayDate').lean();
+    // Price changes share a queue with trades, so that neither overwrites the other
+    await exclusive(async () => {
+      const date = pricing.dayKey();
+      const stocks = await Stock.find({}, PRICE_FIELDS).lean();
       const updates = [];
 
       for (const stock of stocks) {
@@ -121,8 +120,9 @@ class MarketSimulator {
           const quote = quotes.get(stock.symbol);
           if (quote) updates.push(priceUpdate(stock, roundMoney(quote.price), quote.previousClose, date));
         } else {
-          const dayOpen = stock.dayDate === date && stock.dayOpen > 0 ? stock.dayOpen : stock.price;
-          updates.push(priceUpdate(stock, nextPrice(stock.price, dayOpen), dayOpen, date));
+          const dayOpen = pricing.openOf(stock, date);
+          const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
+          updates.push(priceUpdate(stock, nextPrice(mid, dayOpen), dayOpen, date));
         }
       }
 
@@ -147,12 +147,12 @@ class MarketSimulator {
 
   async broadcast() {
     if (!this.io) return;
-    this.io.emit('market-update', await Stock.find({}, LIST_FIELDS).lean());
+    this.io.emit('market-update', (await Stock.find({}, LIST_FIELDS).lean()).map(pricing.listing));
   }
 
   // Saves a market event and, in simulated mode, moves the prices of its sectors
   async createEvent({ title, description, type, sectors, impact, durationMs, source = 'admin' }) {
-    const event = await this.exclusive(async () => {
+    const event = await exclusive(async () => {
       const news = new MarketEvent({
         title, description, type, sectors, impact, source,
         endTime: new Date(Date.now() + durationMs)
@@ -160,13 +160,18 @@ class MarketSimulator {
       await news.validate();
 
       if (this.mode === 'simulated' && sectors.length && impact) {
-        const date = today();
-        const stocks = await Stock.find({ sector: { $in: sectors } }, 'price dayOpen dayDate').lean();
-        const updates = stocks.map((stock) => {
-          const dayOpen = stock.dayDate === date && stock.dayOpen > 0 ? stock.dayOpen : stock.price;
-          const price = Math.max(0.01, roundMoney(stock.price * (1 + impact / 100)));
-          return priceUpdate(stock, price, dayOpen, date);
-        });
+        const date = pricing.dayKey();
+        const stocks = await Stock.find({ sector: { $in: sectors } }, PRICE_FIELDS).lean();
+        const updates = stocks
+          // News cannot move a price that has stopped for the day, or move one past the limit
+          .filter((stock) => !pricing.isHalted(stock, date))
+          .map((stock) => {
+            const dayOpen = pricing.openOf(stock, date);
+            const { upper, lower } = pricing.limits(dayOpen);
+            const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
+            const moved = Math.max(lower, Math.min(upper, mid * (1 + impact / 100)));
+            return priceUpdate(stock, Math.max(0.01, moved), dayOpen, date);
+          });
         if (updates.length) await Stock.bulkWrite(updates);
       }
       // Saved after the prices move, so nobody can read the news and trade at the old price

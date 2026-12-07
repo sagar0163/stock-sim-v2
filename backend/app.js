@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
 const security = require('./middleware/security');
+const economy = require('./services/economyService');
 const { errorHandler } = require('./utils/errors');
 
 const FRONTEND_DIR = path.join(__dirname, '../frontend');
@@ -32,9 +33,11 @@ const createApp = () => {
 
   api.get('/health', (req, res) => {
     const connected = mongoose.connection.readyState === 1;
-    res.status(connected ? 200 : 503).json({
-      status: connected ? 'ok' : 'unavailable',
+    const sound = !economy.problem;
+    res.status(connected && sound ? 200 : 503).json({
+      status: connected && sound ? 'ok' : 'unavailable',
       database: connected ? 'connected' : 'disconnected',
+      economy: sound ? 'balanced' : 'unbalanced',
       timestamp: new Date().toISOString()
     });
   });

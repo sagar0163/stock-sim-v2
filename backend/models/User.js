@@ -1,12 +1,12 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
-const { STARTING_BALANCE } = require('../config/game');
 
 const portfolioItemSchema = new mongoose.Schema({
   symbol: { type: String, required: true },
   name: { type: String, required: true },
   quantity: { type: Number, required: true },
-  avgPrice: { type: Number, required: true }
+  // What these shares cost in total, fees included, in cents
+  cost: { type: Number, required: true }
 }, { _id: false });
 
 const userSchema = new mongoose.Schema({
@@ -34,9 +34,10 @@ const userSchema = new mongoose.Schema({
     enum: ['player', 'admin'],
     default: 'player'
   },
-  balance: {
+  // Whole cents. Only changes together with a ledger entry.
+  cash: {
     type: Number,
-    default: STARTING_BALANCE
+    default: 0
   },
   portfolio: [portfolioItemSchema],
   watchlist: [{
@@ -52,6 +53,7 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  lastResetAt: Date,
   createdAt: {
     type: Date,
     default: Date.now

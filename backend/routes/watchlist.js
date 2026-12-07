@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Stock = require('../models/Stock');
 const { auth } = require('../middleware/auth');
 const { LIST_FIELDS } = require('../services/marketSimulator');
+const pricing = require('../services/pricing');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
 
@@ -11,7 +12,7 @@ const validate = require('../utils/validate');
 router.get('/', auth, asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id, 'watchlist').lean();
   const watchlist = await Stock.find({ symbol: { $in: user.watchlist } }, LIST_FIELDS).sort({ symbol: 1 }).lean();
-  res.json({ watchlist });
+  res.json({ watchlist: watchlist.map(pricing.listing) });
 }));
 
 // Changes are single atomic updates, so they cannot collide with a trade on the same account

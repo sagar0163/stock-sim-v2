@@ -3,6 +3,8 @@ const router = express.Router();
 const MarketEvent = require('../models/MarketEvent');
 const Stock = require('../models/Stock');
 const marketSimulator = require('../services/marketSimulator');
+const economy = require('../services/economyService');
+const pricing = require('../services/pricing');
 const { auth, requireAdmin } = require('../middleware/auth');
 const { SECTORS, MARKET } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
@@ -16,8 +18,13 @@ const running = () => ({ active: true, endTime: { $gt: new Date() } });
 
 // Where prices come from, so that the app can say so
 router.get('/status', (req, res) => {
-  res.json({ mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS });
+  res.json({ mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS, costs: pricing.costs() });
 });
+
+// Where the money is
+router.get('/economy', asyncHandler(async (req, res) => {
+  res.json(await economy.summary());
+}));
 
 // Get active market events
 router.get('/events', asyncHandler(async (req, res) => {

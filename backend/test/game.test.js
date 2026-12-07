@@ -18,8 +18,8 @@ describe('game features', () => {
   it('ranks by total value, and by gain for a period', async () => {
     const rich = await t.register();
     const rising = await t.register();
-    await t.User.updateOne({ _id: rich.id }, { balance: 200000 });
-    await t.User.updateOne({ _id: rising.id }, { balance: 110000 });
+    await t.setCash(rich.id, 200000);
+    await t.setCash(rising.id, 110000);
     await t.Snapshot.deleteMany({});
     await t.Snapshot.create([
       { userId: rich.id, date: dayKey(), value: 200000 },
@@ -45,7 +45,8 @@ describe('game features', () => {
     await t.order(player, 'buy', 'AAPL', 10);
     await t.setPrice('AAPL', 120);
     const { body } = await t.request('/api/portfolio', { token: player.token });
-    assert.equal(body.dailyPnL, 200);
+    // Bought for $1,002.03; selling now would pay $1,197.58
+    assert.equal(body.dailyPnL, 195.55);
     assert.equal(body.dailyPnLPercent, 0.2);
   });
 
@@ -80,11 +81,36 @@ describe('game features', () => {
     assert.equal(results.filter((r) => r.status === 200).length, 1, results.map((r) => r.status).join());
 
     const user = await t.User.findById(player.id).lean();
-    assert.equal(user.balance, 100000);
+    assert.equal(user.cash, 10000000);
     assert.equal(user.resets, 1);
     assert.deepEqual(user.portfolio, []);
     assert.equal(await t.Transaction.countDocuments(), 0);
     assert.equal((await board('all'))[0].resets, 1);
+    await t.assertBalanced();
+
+    // Only once a week
+    await t.setCash(player.id, 100);
+    const again = await reset();
+    assert.equal(again.status, 403);
+    assert.match(again.body.message, /once a week/);
+    const waiting = (await t.request('/api/portfolio', { token: player.token })).body;
+    assert.equal(waiting.canReset, false);
+    assert.ok(new Date(waiting.nextResetAt) > new Date());
+    await t.User.updateOne({ _id: player.id }, { lastResetAt: new Date(Date.now() - 8 * 86400000) });
+    assert.equal((await reset()).status, 200);
+    await t.assertBalanced();
+  });
+
+  it('does not reset while a held stock is stopped for the day', async () => {
+    const player = await t.register();
+    await t.order(player, 'buy', 'AAPL', 900);
+    await t.setPrice('AAPL', 10, { dayOpen: 12.5 });
+    const refused = await t.request('/api/account/reset', { method: 'POST', token: player.token, body: { confirm: 'RESET' } });
+    assert.equal(refused.status, 409);
+    const user = await t.User.findById(player.id).lean();
+    assert.equal(user.portfolio[0].quantity, 900);
+    assert.equal(user.resets, 0);
+    await t.assertBalanced();
   });
 
   it('manages the watchlist', async () => {

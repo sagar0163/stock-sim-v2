@@ -429,7 +429,10 @@ window.Floor = (() => {
       side: { type: String, required: true },
       symbol: { type: String, required: true },
       max: { type: Number, required: true },
-      price: { type: Number, required: true },
+      // What an order for a number of shares comes to, fee included
+      cost: { type: Function, required: true },
+      // Why trading is not possible at all just now
+      blocked: { type: String, default: '' },
       disabled: Boolean
     },
     emits: ['order', 'exact'],
@@ -475,9 +478,9 @@ window.Floor = (() => {
       const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return () => {
         const verb = props.side === 'buy' ? 'buy' : 'sell';
-        const idle = props.max < 1
+        const idle = props.blocked || (props.max < 1
           ? (verb === 'buy' ? 'not enough cash' : 'you own none')
-          : (verb === 'buy' ? `up to ${props.max} shares` : `you own ${props.max}`);
+          : (verb === 'buy' ? `up to ${props.max} shares` : `you own ${props.max}`));
         return h('button', {
           type: 'button', class: ['hold', verb], disabled: props.disabled || props.max < 1,
           'aria-description': 'Hold to choose the amount and let go to trade. Press briefly to type an exact amount.',
@@ -517,7 +520,7 @@ window.Floor = (() => {
         }, [
           h('i', { style: { transform: `scaleX(${progress.value})` } }),
           h('span', holding.value ? `${amount.value} shares` : `Hold to ${verb}`),
-          h('small', holding.value ? `${money(amount.value * props.price)} · let go to ${verb}` : idle)
+          h('small', holding.value ? `${money(props.cost(amount.value))} · let go to ${verb}` : idle)
         ]);
       };
     }
