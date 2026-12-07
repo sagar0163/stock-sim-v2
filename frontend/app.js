@@ -118,7 +118,7 @@ createApp({
       user.value = null;
       localStorage.removeItem('token');
       trade.symbol = null;
-      Object.assign(stage, { symbol: null, history: [] });
+      Object.assign(stage, { symbol: null, history: [], open: false });
       wave.value = null;
       portfolio.value = null;
       watchlist.value = [];
@@ -363,7 +363,15 @@ createApp({
     const isRunning = (event) => event.active && new Date(event.endTime) > new Date();
 
     // ---------- the floor ----------
-    const stage = reactive({ symbol: null, history: [], busy: false });
+    // `open` matters only on phones, where the company's panel is a sheet over the map
+    const stage = reactive({ symbol: null, history: [], busy: false, open: false });
+    const stageClose = ref(null);
+    const openStage = async () => {
+      if (!window.matchMedia('(max-width: 800px)').matches) return;
+      stage.open = true;
+      await nextTick();
+      stageClose.value?.focus({ preventScroll: true });
+    };
     const wave = ref(null);
     const stagePrices = computed(() => stage.history.map((p) => p.price));
     const focused = computed(() => quotes[stage.symbol] || null);
@@ -556,6 +564,30 @@ createApp({
 
     // ---------- navigation ----------
     const views = computed(() => VIEWS.filter((v) => !v.admin || user.value?.role === 'admin'));
+
+    // ---------- first-time walkthrough ----------
+    const guide = reactive({ step: 0 });
+    const guideDialog = ref(null);
+    const guideKey = () => `floor-guide:${user.value?.id || user.value?._id}`;
+    // Remembered in memory too, for browsers that block storage
+    const guided = new Set();
+    const showGuide = () => {
+      menuOpen.value = false;
+      guide.step = 0;
+      if (guideDialog.value && !guideDialog.value.open) guideDialog.value.showModal();
+    };
+    const endGuide = () => {
+      if (!user.value) return;
+      guided.add(guideKey());
+      try { localStorage.setItem(guideKey(), 'seen'); } catch { /* Shown again next visit */ }
+    };
+    const seenGuide = () => {
+      if (guided.has(guideKey())) return true;
+      try { return localStorage.getItem(guideKey()) === 'seen'; } catch { return false; }
+    };
+    watch(() => [user.value?.id || user.value?._id, view.value], () => {
+      if (user.value && view.value === 'dashboard' && !seenGuide()) showGuide();
+    }, { flush: 'post' });
     const loaders = {
       dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); },
       market: loadStocks,
@@ -587,12 +619,16 @@ createApp({
     window.addEventListener('hashchange', () => {
       readHash();
       menuOpen.value = false;
+      stage.open = false;
       refreshView();
       window.scrollTo(0, 0);
     });
 
     window.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') menuOpen.value = false;
+      if (event.key === 'Escape') {
+        menuOpen.value = false;
+        stage.open = false;
+      }
     });
 
     onMounted(async () => {
@@ -643,6 +679,7 @@ createApp({
       filters, stockList, shownCount, sectorOptions, quotes,
       stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy,
       predictions, prediction, onPredict, lean, holdOrder,
+      stageClose, openStage, guide, guideDialog, showGuide, endGuide,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters,

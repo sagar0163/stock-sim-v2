@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 - `GET /api/stocks/:symbol/quote`, and an optional `worstTotal` that refuses an order if the price has moved too far.
 - A check every minute that stops trading if the accounts do not add up.
 - `npm run migrate` to convert accounts from 2.0, with a `--dry-run` option.
+- On phones, tapping a company opens a trade sheet, and a "Buy or sell" bar stays on screen.
+- A three-step walkthrough on a player's first visit, also under "How to play".
+- Updated `engine.io`, `ws` and `socket.io-adapter` for denial-of-service advisories.
 
 ### Changed
 - **Breaking:** money is stored in whole cents, and 2.0 databases must be converted.
