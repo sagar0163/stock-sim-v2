@@ -118,6 +118,15 @@ Errors: 400 insufficient funds, over the position limit, or not enough shares fo
 
 #### Sell Stock
 ```
+Orders that wait for a price (Authorization required):
+  GET /api/orders            { open: [...], closed: [last 10] }
+  POST /api/orders           { symbol, side, type: "limit" | "stop", quantity, price }
+  DELETE /api/orders/:id     cancels a waiting order
+limit: the average per share, before the fee, is never worse than price
+stop: sells only; once the price is at or below price, sells at whatever is offered
+Cash and shares are not set aside. An order that cannot be paid for when its price comes
+is marked failed. At most 20 can wait. Starting again removes them.
+
 POST /api/portfolio/sell
 Headers: Authorization: Bearer <token>
 Body: { symbol: "AAPL", quantity: 5, requestId?, worstTotal? }
