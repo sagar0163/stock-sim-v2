@@ -10,7 +10,7 @@
     "migrate": "node scripts/migrate.js",
     "fetch-sp500": "node scripts/fetch-sp500.js",
     "admin": "node scripts/admin.js",
-    "lint": "find . -name '*.js' -not -path './node_modules/*' -exec node --check {} \\; && node --check ../frontend/app.js && node --check ../frontend/floor.js",
+    "lint": "find . -name '*.js' -not -path './node_modules/*' -exec node --check {} \\; && node --check ../frontend/app.js && node --check ../frontend/floor.js && node --check ../frontend/learn.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {

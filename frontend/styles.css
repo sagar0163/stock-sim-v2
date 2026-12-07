@@ -261,4 +261,17 @@ main#content:has(> .floor) { max-width: 1440px; }
   dialog.trade { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--radius) var(--radius) 0 0; }
   .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
+/* Plain-language help */
+.term { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.popover { position: fixed; inset: 0; margin: auto; width: min(320px, calc(100vw - 32px)); height: fit-content; color: var(--text); font-size: .95rem; font-weight: 400; text-align: left; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+.popover p { margin: 8px 0 12px; }
+/* Some lists lay out every div inside them, which would otherwise keep a closed popover visible */
+.popover:not(:popover-open) { display: none !important; }
+.popover:popover-open { display: block !important; }
+.glossary { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.meaning { border-left: 3px solid var(--primary); padding-left: 10px; }
+.note { position: fixed; top: 60px; right: 16px; z-index: 30; width: min(360px, calc(100vw - 32px)); max-height: 60dvh; overflow-y: auto; border-left: 4px solid var(--up); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.note p { margin: 8px 0 0; font-size: .9rem; }
+.versus { margin-block: var(--gap); }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

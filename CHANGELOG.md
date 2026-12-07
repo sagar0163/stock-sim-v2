@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - On phones, tapping a company opens a trade sheet, and a "Buy or sell" bar stays on screen.
 - A three-step walkthrough on a player's first visit, also under "How to play".
 - Updated `engine.io`, `ws` and `socket.io-adapter` for denial-of-service advisories.
+- Help for learners: a note after each trade, an explanation under each headline, tap-to-explain terms, and a comparison with holding every company (`comparison` in `GET /api/portfolio`).
 
 ### Changed
 - **Breaking:** money is stored in whole cents, and 2.0 databases must be converted.

@@ -7,6 +7,7 @@ const { nextResetAt } = require('../services/resetService');
 const { auth } = require('../middleware/auth');
 const { executeTrade } = require('../services/tradeService');
 const valuation = require('../services/valuationService');
+const benchmark = require('../services/benchmarkService');
 const { STARTING_BALANCE, RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney, percent, fromCents } = require('../utils/money');
@@ -61,7 +62,8 @@ router.get('/', auth, asyncHandler(async (req, res) => {
     resetThreshold: RESET_THRESHOLD,
     canReset: totalValue < RESET_THRESHOLD && !wait,
     nextResetAt: wait,
-    positionLimit: pricing.isLive() ? null : ECONOMY.positionLimit
+    positionLimit: pricing.isLive() ? null : ECONOMY.positionLimit,
+    comparison: await benchmark.compare(user._id, totalValue)
   });
 }));
 
