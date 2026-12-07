@@ -452,7 +452,11 @@
           </div>
         </div>
         <div><span class="big">{{ money(selected.price) }}</span> <span :class="trend(selected.changePercent)">{{ arrow(selected.changePercent) }} {{ signedPercent(selected.changePercent) }} today</span></div>
-        <price-chart :points="trade.history"></price-chart>
+        <div class="tabs ranges" role="group" aria-label="Chart period">
+          <button v-for="[days, label] in [[0, '30 min'], [30, '1 month'], [90, '3 months'], [365, '1 year']]" :key="days" :class="{ active: trade.days === days }" :aria-pressed="trade.days === days" @click="trade.days = days">{{ label }}</button>
+        </div>
+        <price-chart :points="chartPoints" :daily="trade.days > 0"></price-chart>
+        <small v-if="trade.days && market.mode === 'simulated'" class="muted">Past prices are made up by the game.</small>
 
         <div class="tabs" role="group" aria-label="Order type">
           <button :class="{ active: trade.side === 'buy' }" :aria-pressed="trade.side === 'buy'" @click="trade.side = 'buy'">Buy</button>

@@ -21,6 +21,8 @@ const Stock = require('./models/Stock');
 const Transaction = require('./models/Transaction');
 const Snapshot = require('./models/Snapshot');
 const marketSimulator = require('./services/marketSimulator');
+const history = require('./services/historyService');
+const DailyBar = require('./models/DailyBar');
 const Account = require('./models/Account');
 const LedgerEntry = require('./models/LedgerEntry');
 const economy = require('./services/economyService');
@@ -33,7 +35,7 @@ const start = async () => {
   await connectDB();
   await connectDB.assertTransactionsSupported();
   // The unique indexes must exist before the first request
-  await Promise.all([Transaction.init(), Snapshot.init(), Account.init(), LedgerEntry.init()]);
+  await Promise.all([Transaction.init(), Snapshot.init(), Account.init(), LedgerEntry.init(), DailyBar.init()]);
   // Stops here if accounts from an older version have not been converted
   await economy.open();
   await economy.check();
@@ -43,6 +45,8 @@ const start = async () => {
 
   const count = await Stock.countDocuments();
   console.log(count ? `Market initialized with ${count} stocks` : 'No stocks found in DB, please run "npm run seed"');
+  const invented = await history.backfill(marketSimulator.shocks);
+  if (invented) console.log(`Created ${invented} days of price history`);
   marketSimulator.setSocketIO(io);
   marketSimulator.start();
 

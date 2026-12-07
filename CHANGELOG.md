@@ -18,7 +18,10 @@ All notable changes to this project will be documented in this file.
 - Updated `engine.io`, `ws` and `socket.io-adapter` for denial-of-service advisories.
 - Help for learners: a note after each trade, an explanation under each headline, tap-to-explain terms, and a comparison with holding every company (`comparison` in `GET /api/portfolio`).
 
+- Charts for 1 month, 3 months and 1 year, with the average of all companies, and `GET /api/stocks/:symbol/daily`. A simulated market with no history is given an invented year.
+
 ### Changed
+- Simulated companies move partly together, as a market and by sector, and swing about 2% a day instead of about 6%.
 - **Breaking:** money is stored in whole cents, and 2.0 databases must be converted.
 - **Breaking:** trading in simulated mode costs a 0.2% spread and a 0.1% fee on each side.
 - A player can put at most $200,000 into one company.

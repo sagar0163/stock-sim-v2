@@ -161,6 +161,8 @@ dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart .cursor { stroke: var(--text); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .chart-meta, .chart-axis { display: flex; justify-content: space-between; gap: 8px; font-size: .75rem; color: var(--muted); }
 .chart-empty { text-align: center; padding: 40px 0; }
+.chart .market-line { fill: none; stroke: var(--primary); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.ranges button { min-height: 32px; white-space: nowrap; }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); pointer-events: none; }
 .toast { background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid var(--primary); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }

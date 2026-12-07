@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Stock = require('../models/Stock');
 const pricing = require('../services/pricing');
+const history = require('../services/historyService');
 const { MARKET, MAX_ORDER_QUANTITY } = require('../config/game');
 const { LIST_FIELDS } = require('../services/marketSimulator');
 const { HttpError, asyncHandler } = require('../utils/errors');
@@ -92,6 +93,16 @@ router.get('/:symbol/quote', asyncHandler(async (req, res) => {
     priceAfter: pricing.priceOf(terms.midAfter),
     halted: pricing.isHalted(stock)
   });
+}));
+
+// Daily history, with the average of all companies on the same days
+router.get('/:symbol/daily', asyncHandler(async (req, res) => {
+  const symbol = validate.symbol(req.params.symbol);
+  const days = validate.integer(req.query.days, 'days', { min: 2, max: 365, fallback: 365 });
+  if (!await Stock.exists({ symbol })) {
+    throw new HttpError(404, 'Stock not found');
+  }
+  res.json(await history.series(symbol, days));
 }));
 
 // Get stock by symbol, including its price history
