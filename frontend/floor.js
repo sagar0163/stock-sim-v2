@@ -54,7 +54,8 @@ window.Floor = (() => {
       shares: { type: Object, default: () => ({}) }, // symbol -> part of the player's total value
       wave: { type: Object, default: null }
     },
-    emits: ['select'],
+    // `select` chooses a company; `open` says the player asked to see it
+    emits: ['select', 'open'],
     setup(props, { emit }) {
       const canvas = ref(null);
       const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -213,9 +214,15 @@ window.Floor = (() => {
           const body = bodies.get(s.symbol);
           return body && Math.hypot(body.x - event.offsetX, body.y - event.offsetY) <= body.r;
         });
-        if (hit) emit('select', hit.symbol);
+        if (!hit) return;
+        emit('select', hit.symbol);
+        emit('open', hit.symbol);
       };
       const key = (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && props.selected) {
+          event.preventDefault();
+          return emit('open', props.selected);
+        }
         const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
         if (!step || !props.stocks.length) return;
         event.preventDefault();
@@ -225,7 +232,7 @@ window.Floor = (() => {
 
       return () => h('canvas', {
         ref: canvas, class: 'floor-map', tabindex: 0, role: 'application',
-        'aria-label': `Market map. ${props.selected || 'No company'} selected. Use the arrow keys to choose a company.`,
+        'aria-label': `Market map. ${props.selected || 'No company'} selected. Use the arrow keys to choose a company and Enter to trade it.`,
         onClick: press, onKeydown: key
       });
     }

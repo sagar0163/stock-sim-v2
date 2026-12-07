@@ -55,6 +55,7 @@
         </button>
       </nav>
       <div class="sidebar-foot">
+        <button class="link" @click="showGuide">How to play</button>
         <div class="muted">{{ user.username }}</div>
         <button class="btn block" @click="logout">Sign out</button>
       </div>
@@ -101,12 +102,15 @@
 
           <div class="arena">
             <div class="floor-area card">
-              <floor-map v-if="mapStocks.length" :stocks="mapStocks" :selected="stage.symbol" :shares="mapShares" :wave="wave" @select="focus"></floor-map>
+              <floor-map v-if="mapStocks.length" :stocks="mapStocks" :selected="stage.symbol" :shares="mapShares" :wave="wave" @select="focus" @open="openStage"></floor-map>
               <div v-else class="skeleton"></div>
               <small class="floor-key muted">Size shows today's move · gold ring is your money<template v-if="mapStocks.length < Object.keys(quotes).length"> · showing {{ mapStocks.length }} of {{ Object.keys(quotes).length }}</template></small>
             </div>
 
-            <div v-if="focused" class="stage card">
+            <!-- Beside the map on wide screens; a sheet over it on phones -->
+            <div v-if="stage.open" class="stage-backdrop" @click="stage.open = false"></div>
+            <div v-if="focused" :class="['stage', 'card', { open: stage.open }]" role="region" :aria-label="'Trade ' + focused.symbol">
+              <button ref="stageClose" class="icon-btn stage-close" aria-label="Close" @click="stage.open = false">✕</button>
               <div class="line">
                 <div><h3>{{ focused.symbol }}</h3><small class="muted">{{ focused.name }} · {{ focused.sector }}</small></div>
                 <div class="right"><span class="big">{{ money(focused.price) }}</span><small :class="trend(focused.changePercent)">{{ arrow(focused.changePercent) }} {{ signedPercent(focused.changePercent) }} today</small></div>
@@ -143,12 +147,18 @@
           <div v-if="totals" class="money">
             <h3>Your money, to scale</h3>
             <div class="slices">
-              <button v-for="p in holdings" :key="p.symbol" :class="['slice', { selected: stage.symbol === p.symbol }]" :style="{ flexGrow: p.currentValue }" :aria-label="p.symbol + ', ' + money(p.currentValue) + ', ' + signedPercent(p.pnlPercent)" :title="p.symbol + ' ' + money(p.currentValue)" @click="focus(p.symbol)">
+              <button v-for="p in holdings" :key="p.symbol" :class="['slice', { selected: stage.symbol === p.symbol }]" :style="{ flexGrow: p.currentValue }" :aria-label="p.symbol + ', ' + money(p.currentValue) + ', ' + signedPercent(p.pnlPercent)" :title="p.symbol + ' ' + money(p.currentValue)" @click="focus(p.symbol); openStage()">
                 <strong>{{ p.symbol }}</strong><small :class="trend(p.pnl)">{{ signedPercent(p.pnlPercent) }}</small>
               </button>
               <div class="slice cash-slice" :style="{ flexGrow: totals.cash }"><strong>Cash</strong><small>{{ money(totals.cash) }}</small></div>
             </div>
           </div>
+
+          <!-- Phones only: buying and selling are always one tap away -->
+          <button v-if="focused && !stage.open" class="trade-bar" @click="openStage()">
+            <span><strong>{{ focused.symbol }}</strong> {{ money(focused.price) }} <span :class="trend(focused.changePercent)">{{ signedPercent(focused.changePercent) }}</span></span>
+            <span class="btn primary">Buy or sell</span>
+          </button>
         </section>
 
         <!-- Market -->
@@ -386,9 +396,38 @@
     <div v-if="menuOpen" class="sheet-backdrop" @click.self="menuOpen = false">
       <div class="sheet card">
         <button v-for="v in views.filter(v => !v.primary)" :key="v.id" class="nav" @click="go(v.id)"><span aria-hidden="true">{{ v.icon }}</span>{{ v.label }}</button>
+        <button class="nav" @click="showGuide"><span aria-hidden="true">?</span>How to play</button>
         <button class="nav" @click="logout"><span aria-hidden="true">⇥</span>Sign out ({{ user.username }})</button>
       </div>
     </div>
+
+    <!-- First-time walkthrough, also under "How to play" -->
+    <dialog ref="guideDialog" class="trade guide" aria-labelledby="guide-title" @close="endGuide">
+      <div class="trade-body">
+        <small class="muted">Step {{ guide.step + 1 }} of 3</small>
+        <template v-if="guide.step === 0">
+          <h3 id="guide-title">Pick a company</h3>
+          <p>Each bubble is a company. Its size shows how far the price has moved today, green for up and red for down. A gold ring means your money is in it.</p>
+          <p>Tap a bubble to see its price and trade it. The aim is to grow your net worth from $100,000 of virtual cash.</p>
+        </template>
+        <template v-else-if="guide.step === 1">
+          <h3 id="guide-title">Hold to buy or sell</h3>
+          <p>Press and hold <strong>Buy</strong> or <strong>Sell</strong>. The number of shares grows while you hold.</p>
+          <p><strong>Letting go places the order.</strong> To cancel, slide away before you let go. A quick tap lets you type an exact amount and check it first.</p>
+          <p v-if="market.costs.spread">Buying and then selling costs about {{ ((market.costs.spread + 2 * market.costs.feeRate) * 100).toFixed(1) }}%, and large orders move the price.</p>
+        </template>
+        <template v-else>
+          <h3 id="guide-title">Call the next minute</h3>
+          <p>Draw where you think the price will go on the shaded part of the chart, or press <strong>Up</strong> or <strong>Down</strong>.</p>
+          <p>This earns prediction points only. It never spends or earns money.</p>
+        </template>
+        <div class="line">
+          <button v-if="guide.step < 2" class="btn" @click="guideDialog.close()">Skip</button>
+          <button v-else class="btn" @click="guide.step--">Back</button>
+          <button class="btn primary grow" @click="guide.step < 2 ? guide.step++ : guideDialog.close()">{{ guide.step < 2 ? 'Next' : 'Start playing' }}</button>
+        </div>
+      </div>
+    </dialog>
 
     <!-- Trade panel -->
     <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="trade.symbol = null" @click.self="closeTrade">
