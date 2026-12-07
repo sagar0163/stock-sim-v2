@@ -77,7 +77,7 @@
           <h2 class="sr">The floor</h2>
           <header v-if="totals" class="worth">
             <div>
-              <div class="muted">Net worth</div>
+              <div class="muted"><term name="netWorth"></term></div>
               <div class="huge">{{ money(totals.value) }}</div>
               <div class="deltas">
                 <span :class="trend(totals.pnl)">{{ arrow(totals.pnl) }} {{ signedMoney(totals.pnl) }} ({{ signedPercent(totals.pnlPercent) }}) since the start</span>
@@ -95,7 +95,7 @@
             <span class="tag">News</span>
             <span v-if="news.length" aria-live="polite" :class="news[0].type === 'positive' ? 'up' : news[0].type === 'negative' ? 'down' : ''">{{ news[0].title }}</span>
             <span v-else class="muted">Quiet for now. Headlines arrive every few minutes.</span>
-            <small v-if="news.length" class="muted">{{ when(news[0].startTime) }}</small>
+            <small v-if="news.length" class="muted">{{ market.mode === 'simulated' && news[0].impact ? 'already in the price' : when(news[0].startTime) }}</small>
           </button>
 
           <p v-if="portfolio && !holdings.length" class="hint"><strong>Make your first trade:</strong> pick a company on the floor, then hold Buy and let go when the amount looks right.</p>
@@ -204,6 +204,16 @@
               <span v-for="a in allocation" :key="a.label" :style="{ width: a.percent + '%', background: a.color }"></span>
             </div>
             <ul class="legend"><li v-for="a in allocation" :key="a.label"><i :style="{ background: a.color }"></i>{{ a.label }} {{ a.percent.toFixed(1) }}%</li></ul>
+            <p v-if="concentration && concentration.share >= 25" class="muted">{{ concentration.symbol }} is {{ concentration.share.toFixed(0) }}% of your money. A 10% fall in it would cost you about {{ (concentration.share / 10).toFixed(1) }}% of everything. <term name="diversification">Why spread it out?</term></p>
+          </div>
+          <div v-if="portfolio && portfolio.comparison" class="card versus">
+            <h3>You and the market</h3>
+            <dl>
+              <div><dt>You</dt><dd :class="trend(portfolio.comparison.yourPercent)">{{ signedPercent(portfolio.comparison.yourPercent) }}</dd></div>
+              <div><dt><term name="comparison"></term></dt><dd :class="trend(portfolio.comparison.marketPercent)">{{ signedPercent(portfolio.comparison.marketPercent) }}</dd></div>
+            </dl>
+            <p>{{ portfolio.comparison.yourPercent >= portfolio.comparison.marketPercent ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.' }}</p>
+            <small class="muted">Since {{ when(portfolio.comparison.since) }}, both after costs. Over a short time the difference is mostly luck.</small>
           </div>
           <div v-if="holdings.length" class="table-wrap card">
             <table>
@@ -223,7 +233,7 @@
           </div>
           <div v-else-if="portfolio" class="empty card"><p class="muted">You do not hold any shares yet.</p><button class="btn primary" @click="go('market')">Browse the market</button></div>
 
-          <p v-if="holdings.length" class="muted">“Sells for” is what you would receive now, after costs. Average cost includes buying costs.</p>
+          <p v-if="holdings.length" class="glossary muted">What do these mean? <term name="averageCost"></term> <term name="sellsFor"></term> <term name="profit"></term></p>
 
           <div v-if="totals" class="card reset">
             <h3>Start again</h3>
@@ -268,6 +278,7 @@
             <div class="card"><div class="muted">Realised profit / loss</div><div class="stat" :class="trend(history.summary.realizedPnl)">{{ signedMoney(history.summary.realizedPnl) }}</div></div>
           </div>
           <p v-if="history.summary" class="muted">Fees paid: {{ money(history.summary.fees) }}</p>
+          <p v-if="history.summary" class="glossary muted">What do these mean? <term name="realised"></term> <term name="fee"></term> <term name="spread"></term></p>
           <form class="toolbar" @submit.prevent="loadHistory()">
             <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
             <label>Symbol <input v-model="history.symbol" maxlength="12"></label>
@@ -332,17 +343,18 @@
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
               <div><dt>Fees returned to the treasury</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
             </dl>
-            <small class="muted">The treasury issues all money. A trade only moves it between accounts.</small>
+            <small class="muted">The treasury issues all money. A trade only moves it between accounts. <term name="maker">What is the market maker?</term></small>
           </div>
         </section>
 
         <!-- News -->
         <section v-if="view === 'news'">
           <h2>Market news</h2>
-          <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game. They move the prices of the sectors they mention.</p>
+          <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game. They move the prices of the <term name="sector">sectors</term> they mention.</p>
           <article v-for="n in news" :key="n._id" class="card news">
             <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
             <p>{{ n.description }}</p>
+            <p class="meaning">{{ newsNote(n) }}</p>
             <small class="muted">{{ when(n.startTime) }}<template v-if="n.sectors.length"> · {{ n.sectors.join(', ') }}</template><template v-if="n.impact"> · <span :class="trend(n.impact)">{{ signedPercent(n.impact) }}</span></template></small>
           </article>
           <p v-if="!news.length && !loading.news" class="empty muted">No news yet. Check back in a few minutes.</p>
@@ -458,8 +470,8 @@
           </label>
           <dl>
             <div><dt>{{ trade.side === 'buy' ? 'You pay about' : 'You receive about' }}</dt><dd>{{ money(estimate.total) }}</dd></div>
-            <div><dt>Includes fee</dt><dd>{{ money(estimate.fee) }}</dd></div>
-            <div><dt>Moves the price to</dt><dd>{{ money(estimate.priceAfter) }}</dd></div>
+            <div><dt>Includes <term name="fee">fee</term></dt><dd>{{ money(estimate.fee) }}</dd></div>
+            <div><dt><term name="impact">Moves the price to</term></dt><dd>{{ money(estimate.priceAfter) }}</dd></div>
             <div><dt>You hold</dt><dd>{{ held }} shares</dd></div>
             <div><dt>Cash</dt><dd>{{ portfolio ? money(portfolio.balance) : '…' }}</dd></div>
           </dl>
@@ -493,6 +505,11 @@
     </dialog>
   </div>
 
+  <aside v-if="user && note && !trade.symbol" class="note card" role="status">
+    <div class="line"><strong>{{ note.title }}</strong><button class="icon-btn" aria-label="Close" @click="note = null">✕</button></div>
+    <p v-for="line in note.lines" :key="line">{{ line }}</p>
+  </aside>
+
   <div class="toasts" aria-live="polite" v-if="!trade.symbol">
     <div v-for="t in toasts" :key="t.id" class="toast" :class="t.kind">{{ t.message }}</div>
   </div>
@@ -502,6 +519,7 @@
 <script src="/socket.io/socket.io.js"></script>
 <script src="/vendor/vue.js"></script>
 <script src="floor.js"></script>
+<script src="learn.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

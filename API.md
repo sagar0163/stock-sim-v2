@@ -81,7 +81,10 @@ GET /api/portfolio
 Headers: Authorization: Bearer <token>
 Response: { portfolio, balance, totalValue, totalInvested, totalPnL, totalPnLPercent,
             dailyPnL, dailyPnLPercent, initialBalance, resetThreshold, canReset,
-            nextResetAt, positionLimit }
+            nextResetAt, positionLimit, comparison }
+comparison: { since, yourPercent, marketPercent } or null. marketPercent is the result of putting
+            the same money equally into every company at `since` and selling now, after costs.
+            `since` is the first time you loaded your portfolio, or after starting again.
 portfolio: [{ symbol, name, sector, quantity, avgPrice, currentPrice, halted, currentValue,
               invested, pnl, pnlPercent, dayChangePercent }]
 currentValue: what selling the holding now would pay; invested and avgPrice include buying fees

@@ -1,4 +1,4 @@
-/* global Vue, io, Floor */
+/* global Vue, io, Floor, Learn */
 const { createApp, ref, reactive, computed, watch, nextTick, onMounted, h } = Vue;
 
 const money = (value) => {
@@ -92,7 +92,7 @@ const VIEWS = [
 ];
 
 createApp({
-  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton },
+  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term },
   setup() {
     const token = ref(localStorage.getItem('token'));
     const user = ref(null);
@@ -120,6 +120,7 @@ createApp({
       trade.symbol = null;
       Object.assign(stage, { symbol: null, history: [], open: false });
       wave.value = null;
+      note.value = null;
       portfolio.value = null;
       watchlist.value = [];
       history.items = [];
@@ -530,14 +531,30 @@ createApp({
       trade.unsure = false;
       trade.error = '';
     };
+    // Stays until closed or the next trade, so there is time to read it
+    const note = ref(null);
+    const newsNote = (event) => Learn.newsNote(event, market.mode, holdings.value);
+    // The largest holding, as a share of everything the player has
+    const concentration = computed(() => {
+      const top = holdings.value[0];
+      if (!top || !totals.value?.value) return null;
+      return { symbol: top.symbol, share: (top.currentValue / totals.value.value) * 100 };
+    });
+
     const sendOrder = async ({ side, symbol, quantity, requestId, worstTotal }, onFilled) => {
+      const priceBefore = quotes[symbol]?.price;
+      const priceAfter = orderValue(quotes[symbol], side, quantity).priceAfter;
+      const averageCost = holdings.value.find((p) => p.symbol === symbol)?.avgPrice;
       const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal } });
       user.value.balance = data.balance;
       onFilled?.();
-      const t = data.transaction;
-      const result = side === 'sell' ? ` (${signedMoney(t.realizedPnl)})` : '';
-      toast(`${side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol} at ${money(t.price)}, total ${money(t.total)} with ${money(t.fee)} fee${result}`, 'success');
       await loadPortfolio();
+      const held = holdings.value.find((p) => p.symbol === symbol);
+      note.value = Learn.tradeNote({
+        side, transaction: data.transaction, priceBefore, priceAfter, averageCost, money,
+        costs: market.costs,
+        share: held && totals.value?.value ? (held.currentValue / totals.value.value) * 100 : 0
+      });
       refreshView();
       loadAwards(true);
     };
@@ -620,6 +637,7 @@ createApp({
       readHash();
       menuOpen.value = false;
       stage.open = false;
+      note.value = null;
       refreshView();
       window.scrollTo(0, 0);
     });
@@ -686,6 +704,7 @@ createApp({
       ranks, loadRanks, awards, earnedCount, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
+      note, newsNote, concentration,
       money, signedMoney, signedPercent, trend, arrow, when
     };
   }

@@ -50,6 +50,22 @@ describe('game features', () => {
     assert.equal(body.dailyPnLPercent, 0.2);
   });
 
+  it('compares a player with holding every company', async () => {
+    const player = await t.register();
+    const compare = async () => (await t.request('/api/portfolio', { token: player.token })).body.comparison;
+    const first = await compare();
+    assert.equal(first.yourPercent, 0);
+    // Nothing has moved, so the market is down only by the costs of buying and selling
+    assert.equal(first.marketPercent, -0.4);
+
+    // One of six companies rises by 60%, so the average rises by 10%
+    await t.setPrice('AAPL', 160);
+    const later = await compare();
+    assert.equal(later.marketPercent, 9.56);
+    assert.equal(later.yourPercent, 0);
+    assert.equal(later.since, first.since);
+  });
+
   it('awards achievements once', async () => {
     const player = await t.register();
     const get = async () => (await t.request('/api/account/achievements', { token: player.token })).body.achievements;
