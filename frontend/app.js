@@ -102,6 +102,7 @@ const VIEWS = [
   { id: 'history', label: 'History', icon: '☰' },
   { id: 'news', label: 'News', icon: '✉' },
   { id: 'awards', label: 'Awards', icon: '✪' },
+  { id: 'shop', label: 'Shop', icon: '＄' },
   { id: 'admin', label: 'Admin', icon: '⚙', admin: true }
 ];
 
@@ -398,6 +399,35 @@ createApp({
     });
 
     const news = ref([]);
+    // ---------- recharge shop ----------
+    const shop = reactive({ status: null, amount: 0, quote: null, mine: [], busy: false });
+    const loadQuote = async () => {
+      if (!shop.status || !(shop.amount > 0)) { shop.quote = null; return; }
+      try { shop.quote = await api('/recharge/quote?amount=' + shop.amount); } catch (error) { shop.quote = null; shop.problem = error.message; }
+    };
+    const loadShop = () => run('shop', async () => {
+      shop.status = await api('/recharge');
+      if (!shop.amount) shop.amount = shop.status.limits.min;
+      shop.mine = await api('/recharge/mine');
+      await loadQuote();
+    });
+    watch(() => shop.amount, () => { shop.problem = ''; loadQuote(); });
+    const buyCredits = async () => {
+      shop.busy = true;
+      try {
+        await api('/recharge', { method: 'POST', body: { amount: Number(shop.amount) } });
+        toast('Purchase started. Game dollars arrive once the payment is confirmed.');
+        await loadShop();
+      } catch (error) { report(error); } finally { shop.busy = false; }
+    };
+    const testPay = async (id) => {
+      shop.busy = true;
+      try {
+        await api('/recharge/' + id + '/test-pay', { method: 'POST' });
+        toast('Test payment confirmed. The game dollars are in your account.');
+        await Promise.all([loadShop(), loadPortfolio()]);
+      } catch (error) { report(error); } finally { shop.busy = false; }
+    };
     const loadNews = () => run('news', async () => { news.value = await api('/market/news'); });
     const isRunning = (event) => event.active && new Date(event.endTime) > new Date();
 
@@ -691,6 +721,7 @@ createApp({
       history: () => loadHistory(),
       news: loadNews,
       awards: () => loadAwards(),
+      shop: loadShop,
       admin: loadNews
     };
     const refreshView = () => { if (token.value) loaders[view.value]?.(); };
@@ -781,7 +812,7 @@ createApp({
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
-      history, loadHistory, clearHistoryFilters,
+      history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay,
       ranks, loadRanks, awards, earnedCount, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,

@@ -25,7 +25,8 @@ const createApp = () => {
   const api = express.Router();
   api.use(cors({ origin: security.allowedOrigins() }));
   api.use(security.apiLimiter());
-  api.use(express.json({ limit: '10kb' }));
+  // The raw body is kept so that the payment provider's signature can be checked
+  api.use(express.json({ limit: '10kb', verify: (req, res, buf) => { req.rawBody = buf; } }));
   api.use((req, res, next) => {
     req.body = req.body || {};
     next();
@@ -50,6 +51,7 @@ const createApp = () => {
   api.use('/transactions', require('./routes/transactions'));
   api.use('/leaderboard', require('./routes/leaderboard'));
   api.use('/market', require('./routes/market'));
+  api.use('/recharge', require('./routes/recharge'));
   api.use('/account', require('./routes/account'));
   api.use((req, res) => res.status(404).json({ message: 'Not found' }));
 

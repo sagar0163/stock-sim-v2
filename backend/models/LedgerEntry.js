@@ -11,7 +11,7 @@ const postingSchema = new mongoose.Schema({
 }, { _id: false });
 
 const ledgerEntrySchema = new mongoose.Schema({
-  kind: { type: String, required: true, enum: ['issue', 'grant', 'trade', 'topup', 'reset', 'convert', 'supply', 'delist'] },
+  kind: { type: String, required: true, enum: ['issue', 'grant', 'trade', 'topup', 'reset', 'convert', 'supply', 'delist', 'recharge'] },
   postings: { type: [postingSchema], required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   requestId: { type: String },

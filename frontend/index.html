@@ -391,6 +391,34 @@
           </div>
         </section>
 
+        <!-- Shop -->
+        <section v-if="view === 'shop'">
+          <h2>Shop</h2>
+          <div v-if="shop.status" class="card">
+            <p v-if="shop.mode === 'test'" class="muted"><strong>Test mode.</strong> No real money is taken and no card is needed.</p>
+            <p v-if="!shop.status.open" role="status"><strong>The shop is closed for now.</strong> The bank has almost nothing left to sell.</p>
+            <dl class="stats">
+              <div><dt>Price now</dt><dd>${{ shop.status.per100.toFixed(4) }} per $100</dd></div>
+              <div><dt>Smallest purchase</dt><dd>{{ money(shop.status.limits.min) }}</dd></div>
+            </dl>
+            <label for="shop-amount">Game dollars to buy</label>
+            <input id="shop-amount" type="number" inputmode="decimal" v-model.number="shop.amount" :min="shop.status.limits.min" step="1">
+            <p v-if="shop.quote" role="status">You pay <strong>{{ money(shop.quote.price) }}</strong> for {{ money(shop.quote.gameDollars) }}. After this order the price is ${{ shop.quote.per100After.toFixed(4) }} per $100.</p>
+            <p v-else-if="shop.problem" class="down" role="alert">{{ shop.problem }}</p>
+            <button class="btn primary" :disabled="shop.busy || !shop.quote || !shop.status.open" @click="buyCredits">Buy game dollars</button>
+            <p class="muted">The price follows supply and demand. Game dollars cannot be turned back into real money.</p>
+          </div>
+          <h3>Your purchases</h3>
+          <p v-if="!shop.mine.length && !loading.shop" class="empty muted">No purchases yet.</p>
+          <ul class="list">
+            <li v-for="p in shop.mine" :key="p.id">
+              <span>{{ money(p.gameDollars) }} for {{ money(p.price) }}</span>
+              <small class="muted">{{ p.status.replace('_', ' ') }} · {{ when(p.createdAt) }}</small>
+              <button v-if="p.status === 'pending' && shop.status && shop.status.canSimulate" class="btn" :disabled="shop.busy" @click="testPay(p.id)">Pay (test)</button>
+            </li>
+          </ul>
+        </section>
+
         <!-- Admin -->
         <section v-if="view === 'admin' && user.role === 'admin'">
           <h2>Market events</h2>

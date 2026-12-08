@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Snapshot = require('../models/Snapshot');
 const pricing = require('./pricing');
+const recharge = require('./rechargeService');
 const { STARTING_BALANCE } = require('../config/game');
 const { roundMoney, percent, fromCents } = require('../utils/money');
 
@@ -69,7 +70,7 @@ const computeStandings = async () => {
   await recordSnapshots();
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({}, 'username cash portfolio resets createdAt').lean(),
+    User.find({}, 'username cash portfolio resets createdAt lastResetAt').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);
@@ -80,6 +81,9 @@ const computeStandings = async () => {
     if (!snapshots.has(key)) snapshots.set(key, []);
     snapshots.get(key).push(s);
   }
+
+  // Money a player bought is not a gain, so it is added to what they started with
+  const deposited = await recharge.deposits(users);
 
   return users.map((user) => {
     const value = totalValue(user, prices);
@@ -92,7 +96,7 @@ const computeStandings = async () => {
       memberSince: user.createdAt
     };
     const baselines = {
-      all: STARTING_BALANCE,
+      all: STARTING_BALANCE + fromCents(deposited.get(String(user._id)) || 0),
       daily: baselineFor(snapshots, user._id, dayKey()) ?? value,
       weekly: baselineFor(snapshots, user._id, weekKey) ?? value
     };
@@ -118,11 +122,10 @@ const getStandings = () => {
 // Call when the list of players changes
 const clearCache = () => { cache = null; };
 
-// All-time ranks by total value; daily and weekly rank by percentage gained in the period
+// Every table ranks by the percentage gained on the money put in, which includes any bought in the shop
 const rank = (standings, period) => [...standings]
-  .sort((a, b) => (period === 'all'
-    ? b.portfolioValue - a.portfolioValue
-    : b.periods[period].pnlPercent - a.periods[period].pnlPercent)
+  .sort((a, b) => (b.periods[period].pnlPercent - a.periods[period].pnlPercent)
+    || b.portfolioValue - a.portfolioValue
     || a.memberSince - b.memberSince)
   .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));
 

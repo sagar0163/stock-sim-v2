@@ -25,12 +25,13 @@ const Order = require('../../models/Order');
 const Delisting = require('../../models/Delisting');
 const LifecycleState = require('../../models/LifecycleState');
 const MarketIndex = require('../../models/MarketIndex');
+const Recharge = require('../../models/Recharge');
 const valuation = require('../../services/valuationService');
 const economy = require('../../services/economyService');
 const ledger = require('../../services/ledger');
 const pricing = require('../../services/pricing');
 
-const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState];
+const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState, Recharge];
 
 // Every test file uses its own database, which is deleted afterwards
 const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';
@@ -133,5 +134,5 @@ const assertBalanced = async () => assert.deepEqual(await economy.check(), []);
 
 module.exports = {
   start, stop, resetData, request, register, order, setPrice, setCash, cashOf, assertBalanced,
-  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, Order, Delisting, LifecycleState, valuation, economy
+  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, Order, Delisting, LifecycleState, Recharge, valuation, economy
 };

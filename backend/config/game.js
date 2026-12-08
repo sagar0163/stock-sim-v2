@@ -48,6 +48,20 @@ const GROWTH = {
   maxStepPercent: 0.5
 };
 
+// The recharge shop. A player pays real money and the bank pays game dollars out of its vault.
+// Nothing is created. The price in real money is set by how much is left in the vault.
+const RECHARGE = {
+  currency: 'usd',
+  // Real money for one game dollar when the vault is at its reference level. A placeholder:
+  // the owner sets the real price.
+  baseRate: 0.01,
+  // The price is baseRate x (reference vault / vault), so it doubles when half the vault is gone
+  referenceVault: scaled(100000000),
+  minOrder: scaled(50000),
+  // How long a payment can be waited for
+  pendingMs: 30 * 60 * 1000
+};
+
 const MARKET = {
   // Companies list and fail over the days. Odds are per company per day, and run once a day.
   lifecycle: {
@@ -103,6 +117,7 @@ module.exports = {
   ECONOMY,
   MARKET,
   GROWTH,
+  RECHARGE,
   SECTORS,
   normalizeSector
 };
