@@ -2,97 +2,50 @@
 const mongoose = require('mongoose');
 const Account = require('../models/Account');
 const Recharge = require('../models/Recharge');
-const RechargeState = require('../models/RechargeState');
 const User = require('../models/User');
 const Snapshot = require('../models/Snapshot');
 const ledger = require('./ledger');
 const economy = require('./economyService');
-const pricing = require('./pricing');
 const provider = require('./paymentProvider');
 const { RECHARGE } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { toCents, fromCents } = require('../utils/money');
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-
 const vaultCents = async (session) => (await Account.findById('bank').session(session || null).lean())?.cents || 0;
 
-// The price multiplier the vault asks for: dearer as the vault empties
-const rawFactor = (vault) => clamp(
-  (toCents(RECHARGE.referenceVault) / Math.max(vault, 1)) ** RECHARGE.gamma,
-  RECHARGE.minFactor, RECHARGE.maxFactor
-);
-
-// The multiplier when today began, kept so that the price cannot move far in one day
-const openFactor = async (vault) => {
-  const today = pricing.dayKey();
-  const state = await RechargeState.findById('state').lean();
-  if (state?.day === today) return state.openFactor;
-  const factor = rawFactor(vault);
-  try {
-    await RechargeState.findOneAndUpdate(
-      { _id: 'state', day: { $ne: today } },
-      { $set: { day: today, openFactor: factor } },
-      { upsert: true }
-    );
-  } catch (error) {
-    // Another request began the day first
-    if (error.code !== 11000) throw error;
-  }
-  return (await RechargeState.findById('state').lean()).openFactor;
-};
-
-const factorFor = async (vault) => {
-  const open = await openFactor(vault);
-  return clamp(
-    clamp(rawFactor(vault), open * (1 - RECHARGE.dailyMove), open * (1 + RECHARGE.dailyMove)),
-    RECHARGE.minFactor, RECHARGE.maxFactor
-  );
-};
-
-const dayStart = () => new Date(`${pricing.dayKey()}T00:00:00.000Z`);
-
-// Game dollars bought or waited for today, by everyone and by one player
-const boughtToday = async (userId) => {
-  const rows = await Recharge.aggregate([
-    { $match: { createdAt: { $gte: dayStart() }, status: { $in: ['pending', 'paid', 'refund_due'] } } },
-    { $group: { _id: '$userId', cents: { $sum: '$gameCents' } } }
-  ]);
-  const all = rows.reduce((sum, r) => sum + r.cents, 0);
-  const mine = rows.find((r) => String(r._id) === String(userId))?.cents || 0;
-  return { all, mine };
-};
+// The price is set by the vault alone, like a market with one seller: the fewer game dollars
+// left in it, the dearer each one. A game dollar costs baseRate x (reference vault / vault).
+// There is no cap on an order or on a day. An order pays for the whole stretch of price it
+// moves through, so splitting it gains nothing, and the vault can never be emptied because the
+// price grows without limit as it nears empty. Money returning to the vault brings the price down.
+const unitPrice = (vault) => RECHARGE.baseRate * (toCents(RECHARGE.referenceVault) / vault);
 
 const validAmount = (amount) => {
   if (typeof amount !== 'number' || !Number.isFinite(amount) || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
     throw new HttpError(400, 'Enter an amount in dollars and cents');
   }
-  if (amount < RECHARGE.minOrder || amount > RECHARGE.maxOrder) {
-    throw new HttpError(400, `You can buy from $${RECHARGE.minOrder.toLocaleString('en-US')} to $${RECHARGE.maxOrder.toLocaleString('en-US')} at a time`);
+  if (amount < RECHARGE.minOrder) {
+    throw new HttpError(400, `The smallest purchase is $${RECHARGE.minOrder.toLocaleString('en-US')}`);
   }
   return toCents(amount);
 };
 
-// What an order of this size costs now, and what the price will be once it is bought.
-// The order is priced halfway along the price it moves, so that splitting it gains nothing.
+// What an order costs now, and what the price will be once it is bought
 const quote = async (amount = RECHARGE.minOrder) => {
   const gameCents = validAmount(amount);
   const vault = await vaultCents();
-  const middle = await factorFor(vault - gameCents / 2);
-  const before = await factorFor(vault);
-  const after = await factorFor(vault - gameCents);
-  const realCents = Math.ceil(gameCents * RECHARGE.baseRate * middle);
+  if (gameCents >= vault) throw new HttpError(400, 'The bank does not have that much to sell');
+  // The area under the price: base x reference x ln(vault / (vault - bought))
+  const realCents = Math.ceil(RECHARGE.baseRate * toCents(RECHARGE.referenceVault) * Math.log(vault / (vault - gameCents)));
+  const per100 = (v) => Math.round(100 * 10000 * unitPrice(v)) / 10000;
   return {
     gameDollars: fromCents(gameCents),
     price: fromCents(realCents),
     currency: RECHARGE.currency,
     // Real money for every $100 of game money, now and after this order
-    per100Now: Math.round(100 * 10000 * RECHARGE.baseRate * before) / 10000,
-    per100After: Math.round(100 * 10000 * RECHARGE.baseRate * after) / 10000,
-    factor: middle,
-    factorBefore: before,
-    factorAfter: after,
+    per100Now: per100(vault),
+    per100After: per100(vault - gameCents),
     realCents,
     gameCents
   };
@@ -101,15 +54,12 @@ const quote = async (amount = RECHARGE.minOrder) => {
 // What the shop looks like to a visitor
 const status = async () => {
   const vault = await vaultCents();
-  const factor = await factorFor(vault);
-  const sold = await boughtToday(null);
-  const open = vault - toCents(RECHARGE.vaultFloor) >= toCents(RECHARGE.minOrder) && sold.all < toCents(RECHARGE.dailyCap);
   return {
     mode: provider.mode(),
-    open,
+    open: vault > toCents(RECHARGE.minOrder),
     currency: RECHARGE.currency,
-    per100: Math.round(100 * 10000 * RECHARGE.baseRate * factor) / 10000,
-    limits: { min: RECHARGE.minOrder, max: RECHARGE.maxOrder, perPlayerPerDay: RECHARGE.playerDailyCap },
+    per100: Math.round(100 * 10000 * unitPrice(vault)) / 10000,
+    limits: { min: RECHARGE.minOrder },
     canSimulate: provider.canSimulate()
   };
 };
@@ -117,26 +67,14 @@ const status = async () => {
 // Starts a purchase. Nothing is credited until the payment is confirmed.
 const create = (userId, amount) => exclusive(async () => {
   economy.assertSound();
-  const gameCents = validAmount(amount);
-  const vault = await vaultCents();
-  if (vault - gameCents < toCents(RECHARGE.vaultFloor)) {
-    throw new HttpError(503, 'The shop is closed for now. The bank keeps a reserve and cannot sell more.');
-  }
-  await Recharge.updateMany({ status: 'pending', expiresAt: { $lte: new Date() } }, { $set: { status: 'expired' } });
-  const today = await boughtToday(userId);
-  if (today.all + gameCents > toCents(RECHARGE.dailyCap)) {
-    throw new HttpError(429, 'The shop has sold all it can for today. Try again tomorrow.');
-  }
-  if (today.mine + gameCents > toCents(RECHARGE.playerDailyCap)) {
-    throw new HttpError(429, `You can buy up to $${RECHARGE.playerDailyCap.toLocaleString('en-US')} a day`);
-  }
-
   const terms = await quote(amount);
+  await Recharge.updateMany({ status: 'pending', expiresAt: { $lte: new Date() } }, { $set: { status: 'expired' } });
   // A player has one open purchase at a time
   await Recharge.updateMany({ userId, status: 'pending' }, { $set: { status: 'expired' } });
   const payment = await provider.createPayment({ amountCents: terms.realCents, currency: RECHARGE.currency });
   const recharge = await Recharge.create({
-    userId, gameCents, realCents: terms.realCents, currency: RECHARGE.currency, factor: terms.factor,
+    userId, gameCents: terms.gameCents, realCents: terms.realCents, currency: RECHARGE.currency,
+    factor: terms.realCents / (terms.gameCents * RECHARGE.baseRate),
     paymentId: payment.id, expiresAt: new Date(Date.now() + RECHARGE.pendingMs)
   });
   return recharge.toObject();
@@ -153,7 +91,7 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
     // A payment that arrives after the wait is still honoured: the player has paid
     if (recharge.status === 'pending' || recharge.status === 'expired') {
       const vault = await vaultCents(session);
-      if (vault - recharge.gameCents < toCents(RECHARGE.vaultFloor)) {
+      if (recharge.gameCents >= vault) {
         // The bank can no longer fund it, so the real money has to be given back
         recharge.status = 'refund_due';
       } else {

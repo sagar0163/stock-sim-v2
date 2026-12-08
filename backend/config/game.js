@@ -49,25 +49,15 @@ const GROWTH = {
 };
 
 // The recharge shop. A player pays real money and the bank pays game dollars out of its vault.
-// Nothing is created. The price in real money moves with how full the vault is.
+// Nothing is created. The price in real money is set by how much is left in the vault.
 const RECHARGE = {
   currency: 'usd',
   // Real money for one game dollar when the vault is at its reference level. A placeholder:
   // the owner sets the real price.
   baseRate: 0.01,
-  // The price rises as the vault empties: price = base x (reference vault / vault) ^ gamma
-  gamma: 0.5,
+  // The price is baseRate x (reference vault / vault), so it doubles when half the vault is gone
   referenceVault: scaled(100000000),
-  minFactor: 0.5,
-  maxFactor: 2,
-  // The price may move this far from where the day began
-  dailyMove: 0.1,
   minOrder: scaled(50000),
-  maxOrder: scaled(500000),
-  playerDailyCap: scaled(1000000),
-  dailyCap: scaled(5000000),
-  // The vault is never drawn below this, so that it can still fund sign-ups and the market maker
-  vaultFloor: scaled(20000000),
   // How long a payment can be waited for
   pendingMs: 30 * 60 * 1000
 };

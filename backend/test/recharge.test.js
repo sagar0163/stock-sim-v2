@@ -49,56 +49,52 @@ describe('recharge shop', () => {
     assert.equal(await t.cashOf(player.id), before.cash + RECHARGE.minOrder);
   });
 
-  it('prices game dollars dearer as the vault empties, and shows the price after an order', async () => {
+  it('sets the price by what is left in the vault, and shows the price after an order', async () => {
     const player = await t.register();
-    const shown = (await t.request(`/api/recharge/quote?amount=${RECHARGE.maxOrder}`)).body;
-    assert.ok(shown.per100After >= shown.per100Now);
-    const quote = await recharge.quote(RECHARGE.maxOrder);
-    assert.ok(quote.factorAfter > quote.factorBefore, 'the price rises after buying');
-    const started = await buy(player, RECHARGE.maxOrder);
+    const quote = await recharge.quote(RECHARGE.minOrder);
+    assert.ok(quote.per100After > quote.per100Now, 'the price rises after buying');
+    const shown = (await t.request(`/api/recharge/quote?amount=${RECHARGE.minOrder}`)).body;
+    assert.equal(shown.per100Now, quote.per100Now);
+    const before = (await t.request('/api/recharge')).body.per100;
+    const started = await buy(player, RECHARGE.minOrder);
     await pay(player, started.body.id);
-    assert.ok((await recharge.quote(RECHARGE.maxOrder)).factorBefore > quote.factorBefore);
+    assert.ok((await t.request('/api/recharge')).body.per100 >= before);
+    assert.ok((await recharge.quote(RECHARGE.minOrder)).per100Now > quote.per100Now);
   });
 
-  it('cannot move the price more than a tenth in a day', async () => {
-    const day = (await t.request('/api/recharge')).body.per100;
-    // Draining most of the vault asks for a far higher price
-    const drained = (await vault()) - (RECHARGE.vaultFloor + 1000) * 100;
-    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: -drained } });
-    await t.Account.updateOne({ _id: 'maker' }, { $inc: { cents: drained } });
-    const after = (await t.request('/api/recharge')).body.per100;
-    assert.ok(after <= Math.round(day * 1.1 * 100) / 100 + 0.01, `${after} vs ${day}`);
-    assert.ok(after > day, 'the price did rise');
-  });
-
-  it('refuses orders that are too small, too large or over the daily limit', async () => {
+  it('has no cap on an order or a day, and splitting an order saves nothing', async () => {
+    const whole = await recharge.quote(1000000);
+    const half = await recharge.quote(500000);
+    assert.equal(whole.gameDollars, 1000000);
+    // Two halves, the second priced after the first, cost the same as the whole (to rounding)
+    const second = Math.ceil(RECHARGE.baseRate * 100 * RECHARGE.referenceVault
+      * Math.log(((await t.Account.findById('bank').lean()).cents - 50000000) / ((await t.Account.findById('bank').lean()).cents - 100000000)));
+    assert.ok(Math.abs(half.realCents + second - whole.realCents) <= 2);
     const player = await t.register();
-    assert.equal((await buy(player, RECHARGE.minOrder - 1)).status, 400);
-    assert.equal((await buy(player, RECHARGE.maxOrder + 1)).status, 400);
-    assert.equal((await buy(player, 'ten')).status, 400);
-    for (let spent = 0; spent + RECHARGE.maxOrder <= RECHARGE.playerDailyCap; spent += RECHARGE.maxOrder) {
-      const bought = await buy(player, RECHARGE.maxOrder);
+    for (let i = 0; i < 5; i++) {
+      const bought = await buy(player, 100000);
       assert.equal(bought.status, 201);
       await pay(player, bought.body.id);
     }
-    assert.equal((await buy(player, RECHARGE.minOrder)).status, 429);
   });
 
-  it('never draws the vault below its reserve', async () => {
+  it('never runs the vault dry: the price climbs without limit as it empties', async () => {
+    const cents = await vault();
+    const nearly = await recharge.quote((cents - 100) / 100);
+    const most = await recharge.quote(cents / 100 / 2);
+    assert.ok(nearly.realCents > most.realCents * 5);
     const player = await t.register();
-    const spare = (await vault()) - RECHARGE.vaultFloor * 100;
-    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: -(spare - 100) } });
-    await t.Account.updateOne({ _id: 'maker' }, { $inc: { cents: spare - 100 } });
-    assert.equal((await buy(player, RECHARGE.minOrder)).status, 503);
-    await t.assertBalanced();
+    assert.equal((await buy(player, cents / 100)).status, 400);
+    assert.equal((await buy(player, RECHARGE.minOrder - 1)).status, 400);
+    assert.equal((await buy(player, 'ten')).status, 400);
   });
 
   it('asks for the real money back when the vault can no longer fund a paid order', async () => {
     const player = await t.register();
     const started = await buy(player, RECHARGE.minOrder);
-    const spare = (await vault()) - RECHARGE.vaultFloor * 100;
-    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: -(spare - 100) } });
-    await t.Account.updateOne({ _id: 'maker' }, { $inc: { cents: spare - 100 } });
+    const spare = (await vault()) - 100;
+    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: -spare } });
+    await t.Account.updateOne({ _id: 'maker' }, { $inc: { cents: spare } });
     const before = await t.cashOf(player.id);
     assert.equal((await pay(player, started.body.id)).body.status, 'refund_due');
     assert.equal(await t.cashOf(player.id), before);
@@ -136,7 +132,7 @@ describe('recharge shop', () => {
 
   it('does not count bought money as a gain on the leaderboard', async () => {
     const player = await t.register();
-    const started = await buy(player, RECHARGE.maxOrder);
+    const started = await buy(player, RECHARGE.minOrder * 4);
     await pay(player, started.body.id);
     t.valuation.clearCache();
     for (const period of ['all', 'daily', 'weekly']) {

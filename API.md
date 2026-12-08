@@ -284,7 +284,7 @@ Response: { totalStocks, marketChange, sectors }
 ### Recharge
 ```
 GET /api/recharge
-Response: { mode, open, currency, per100, limits: { min, max, perPlayerPerDay }, canSimulate }
+Response: { mode, open, currency, per100, limits: { min }, canSimulate }
 
 GET /api/recharge/quote?amount=50
 Response: { gameDollars, price, currency, per100Now, per100After }
@@ -300,7 +300,7 @@ Body: { paymentId, status: "succeeded" | "failed" | "refunded" }
 
 POST /api/recharge/:id/test-pay (player, test provider, never in production)
 ```
-A player buys game dollars with real money. The bank pays them out of its vault, so no money is created. The price in real money per $100 rises as the vault empties, and moves at most 10% from where the day began. The vault keeps a reserve, and there are limits on one order, on a player's day and on the shop's day. Game dollars are credited only when the provider confirms the payment, and a repeated confirmation does nothing. A refund takes back the cash the player still holds; what they already spent stays with them and is recorded as `shortfallCents`. If the vault can no longer fund a paid order it becomes `refund_due`.
+A player buys game dollars with real money. The bank pays them out of its vault, so no money is created. The price is set by what is left in the vault: a game dollar costs `baseRate x (reference vault / vault)`, so it doubles when half the vault is gone. There is no cap on an order or a day. An order pays for the whole stretch of price it moves through, so splitting it saves nothing, and the vault cannot be emptied because the price grows without limit as it nears empty. Money returning to the vault (fees, resets, growth) brings the price down. Game dollars are credited only when the provider confirms the payment, and a repeated confirmation does nothing. A refund takes back the cash the player still holds; what they already spent stays with them and is recorded as `shortfallCents`. If the vault can no longer fund a paid order it becomes `refund_due`.
 
 Only a test provider exists (`PAYMENT_PROVIDER=test`, the default); any other value refuses purchases with 501. The test button works outside production only, so in production a payment must come through the signed webhook. Set `PAYMENT_WEBHOOK_SECRET` to turn the webhook on. Before real money is taken, the owner needs a payment account, a refund policy and terms reviewed by a lawyer, tax registration and age checks.
 

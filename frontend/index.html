@@ -394,20 +394,19 @@
         <!-- Shop -->
         <section v-if="view === 'shop'">
           <h2>Shop</h2>
-          <p class="muted">Buy more game dollars with real money. The bank pays them out of its vault, so no new money is made. Game dollars cannot be turned back into real money, and the price rises as the vault empties.</p>
           <div v-if="shop.status" class="card">
             <p v-if="shop.mode === 'test'" class="muted"><strong>Test mode.</strong> No real money is taken and no card is needed.</p>
-            <p v-if="!shop.status.open" role="status"><strong>The shop is closed for now.</strong> The bank keeps a reserve, or has sold all it can today.</p>
+            <p v-if="!shop.status.open" role="status"><strong>The shop is closed for now.</strong> The bank has almost nothing left to sell.</p>
             <dl class="stats">
               <div><dt>Price now</dt><dd>${{ shop.status.per100.toFixed(4) }} per $100</dd></div>
-              <div><dt>One order</dt><dd>{{ money(shop.status.limits.min) }} to {{ money(shop.status.limits.max) }}</dd></div>
-              <div><dt>Your daily limit</dt><dd>{{ money(shop.status.limits.perPlayerPerDay) }}</dd></div>
+              <div><dt>Smallest purchase</dt><dd>{{ money(shop.status.limits.min) }}</dd></div>
             </dl>
             <label for="shop-amount">Game dollars to buy</label>
-            <input id="shop-amount" type="number" inputmode="decimal" v-model.number="shop.amount" :min="shop.status.limits.min" :max="shop.status.limits.max" step="1">
+            <input id="shop-amount" type="number" inputmode="decimal" v-model.number="shop.amount" :min="shop.status.limits.min" step="1">
             <p v-if="shop.quote" role="status">You pay <strong>{{ money(shop.quote.price) }}</strong> for {{ money(shop.quote.gameDollars) }}. After this order the price is ${{ shop.quote.per100After.toFixed(4) }} per $100.</p>
             <p v-else-if="shop.problem" class="down" role="alert">{{ shop.problem }}</p>
             <button class="btn primary" :disabled="shop.busy || !shop.quote || !shop.status.open" @click="buyCredits">Buy game dollars</button>
+            <p class="muted">The price follows supply and demand. Game dollars cannot be turned back into real money.</p>
           </div>
           <h3>Your purchases</h3>
           <p v-if="!shop.mine.length && !loading.shop" class="empty muted">No purchases yet.</p>
