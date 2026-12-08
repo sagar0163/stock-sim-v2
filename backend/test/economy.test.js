@@ -226,6 +226,13 @@ describe('economy', () => {
     await t.assertBalanced();
   });
 
+  it('leaves an empty database alone so that it can be seeded', async () => {
+    await Promise.all([t.Stock.deleteMany({}), t.LedgerEntry.deleteMany({}), t.Account.deleteMany({})]);
+    assert.equal(await t.economy.open(), 0);
+    assert.equal(await t.LedgerEntry.countDocuments(), 0);
+    assert.equal(await t.Account.countDocuments(), 0);
+  });
+
   it('turns an old treasury into a supply without changing money in circulation', async () => {
     const player = await t.register();
     await t.order(player, 'buy', 'AAPL', 100);

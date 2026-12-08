@@ -83,7 +83,10 @@ const open = () => exclusive(async () => {
   if (await needsMigration()) {
     throw new Error('Accounts from an older version need converting. Stop the server, back up the database and run "npm run migrate".');
   }
-  if (await Account.exists({ _id: 'bank' }) && !(await Stock.exists(unlisted))) return 0;
+  // An empty database is left alone, so that it can still be seeded. An older market with a
+  // treasury is upgraded even when it has nothing new to list.
+  const upgrade = !(await Account.exists({ _id: 'bank' })) && Boolean(await Account.exists({ _id: 'treasury' }));
+  if (!upgrade && !(await Stock.exists(unlisted))) return 0;
   let listed = 0;
   await mongoose.connection.transaction(async (session) => {
     const stocks = await Stock.find(unlisted, 'symbol price').session(session).lean();
