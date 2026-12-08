@@ -5,7 +5,8 @@ const Stock = require('../models/Stock');
 const User = require('../models/User');
 const ledger = require('./ledger');
 const pricing = require('./pricing');
-const { ECONOMY } = require('../config/game');
+const GrowthState = require('../models/GrowthState');
+const { ECONOMY, GROWTH } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { toCents, fromCents } = require('../utils/money');
@@ -147,13 +148,15 @@ const assertSound = () => {
 };
 
 const summary = async () => {
-  const [players, accounts] = await Promise.all([
+  const [players, accounts, growth] = await Promise.all([
     sum(User, [{ $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }]),
-    Account.find().lean()
+    Account.find().lean(),
+    GrowthState.findById('state').lean()
   ]);
   const account = (id) => accounts.find((a) => a._id === id) || { cents: 0, fees: 0 };
   return {
     totalSupply: fromCents(-account('supply').cents),
+    growthPercent: growth?.ratePercent ?? GROWTH.startPercent,
     moneyInCirculation: fromCents(-account('supply').cents - account('bank').cents),
     heldByBank: fromCents(account('bank').cents),
     heldByPlayers: fromCents(players.cash || 0),

@@ -39,6 +39,15 @@ const ECONOMY = {
 };
 
 
+// The money supply grows by a yearly rate that follows India's real GDP growth, in percent.
+// The starting value is a placeholder: an administrator replaces it with the latest published figure.
+const GROWTH = {
+  startPercent: 6.5,
+  minPercent: 0,
+  maxPercent: 10,
+  maxStepPercent: 0.5
+};
+
 const MARKET = {
   // Companies list and fail over the days. Odds are per company per day, and run once a day.
   lifecycle: {
@@ -93,6 +102,7 @@ module.exports = {
   MIN_ORDER_QUANTITY,
   ECONOMY,
   MARKET,
+  GROWTH,
   SECTORS,
   normalizeSector
 };

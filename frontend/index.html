@@ -356,6 +356,7 @@
               <div><dt>Held by the bank</dt><dd>{{ money(economy.heldByBank) }}</dd></div>
               <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
+              <div><dt>Money supply grows</dt><dd>{{ economy.growthPercent }}% a year</dd></div>
               <div><dt>Fees returned to the bank</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
             </dl>
             <small class="muted">The central bank holds all the money that is not with players or the market maker. A trade only moves it between accounts. <term name="maker">What is the market maker?</term></small>

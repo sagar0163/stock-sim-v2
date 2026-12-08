@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - Limit and stop-loss orders that wait for a price, listed under Portfolio, and `/api/orders`.
 - New companies list from time to time, and a company can come under a cloud and then fail: its shares are written off (a "written off" entry in history), open orders on it end and it leaves the market. Companies show `status` ("active" or "distressed") in `GET /api/stocks`. Failures and listings only happen in simulated mode, once a day, and can be turned off with `LIFECYCLE=false`.
 - Fractional shares, down to a thousandth of a share. The ledger and the accounts check compare share balances to the thousandth. An order worth less than a cent is refused.
+- The money supply grows daily by a public rule: the bank issues a share of the supply into its vault at a yearly rate that follows India's GDP growth, set by an administrator from each quarterly figure (`GET`/`PUT /api/market/growth`). The first day only starts the count.
 - A central bank vault holds a fixed money supply, and players start with $100 (set by `GAME_SCALE`, default 0.001; the amounts in the rules below are for 1). New players, the market maker and resets are paid from it, and sign-ups or sales are refused if it runs out. A market that had a treasury is upgraded on start, with no change to money in circulation.
 
 ### Changed

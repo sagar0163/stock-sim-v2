@@ -115,7 +115,7 @@ To go back to 2.0, stop the server, drop the database (restoring over it would l
 
 ## The economy
 
-- A **central bank** holds a fixed money supply of $110,000 (a $100,000 vault plus the market maker's $10,000), and a **treasury** issues shares. New players get $100 from the vault; no money is created after the market opens. If the vault runs out, new sign-ups and sales the market maker cannot pay for are refused. A **market maker** starts with $10,000 and $5,000 of each company's shares, and is the other side of every trade.
+- A **central bank** holds a fixed money supply of $110,000 (a $100,000 vault plus the market maker's $10,000), and a **treasury** issues shares. New players get $100 from the vault; the supply grows only by a public daily rule that follows India's GDP growth (about 6.5% a year to start), set by an administrator from each quarterly figure. If the vault runs out, new sign-ups and sales the market maker cannot pay for are refused. A **market maker** starts with $10,000 and $5,000 of each company's shares, and is the other side of every trade.
 - Every movement is a balanced entry in a ledger, in whole cents. The server checks every minute that nothing has been created or lost. If the check fails, trading stops and `/api/health` reports it.
 - **Orders move prices.** Buying raises a price and selling lowers it: an order worth 100 times the starting money moves it by about 0.2%. Splitting an order does not make it cheaper.
 - **Trading costs** a 0.2% gap between the buying and selling price, plus a 0.1% fee on each side. Fees return to the bank.
