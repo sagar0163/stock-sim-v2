@@ -6,6 +6,7 @@ const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
 const lifecycle = require('./lifecycleService');
+const growth = require('./growthService');
 const { MARKET, SECTORS } = require('../config/game');
 const { roundMoney } = require('../utils/money');
 const { exclusive } = require('../utils/queue');
@@ -150,6 +151,7 @@ class MarketSimulator {
     });
 
     await lifecycle.maybeRun();
+    await growth.maybeRun();
     await orders.run();
 
     await this.broadcast();

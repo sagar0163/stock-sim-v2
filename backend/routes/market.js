@@ -5,8 +5,9 @@ const Stock = require('../models/Stock');
 const marketSimulator = require('../services/marketSimulator');
 const economy = require('../services/economyService');
 const pricing = require('../services/pricing');
+const growth = require('../services/growthService');
 const { auth, requireAdmin } = require('../middleware/auth');
-const { SECTORS, MARKET, STARTING_BALANCE } = require('../config/game');
+const { SECTORS, MARKET, STARTING_BALANCE, GROWTH } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney } = require('../utils/money');
 const validate = require('../utils/validate');
@@ -37,6 +38,28 @@ router.get('/events', asyncHandler(async (req, res) => {
 // Latest news, including events that have ended
 router.get('/news', asyncHandler(async (req, res) => {
   res.json(await MarketEvent.find({}).sort({ startTime: -1 }).limit(20).lean());
+}));
+
+// How fast the money supply grows, and where that figure comes from
+router.get('/growth', asyncHandler(async (req, res) => {
+  const state = await growth.current();
+  const { totalSupply } = await economy.summary();
+  res.json({
+    ratePercent: state.ratePercent,
+    source: state.source,
+    setAt: state.setAt || null,
+    lastIssuedDay: state.lastIssuedDay || null,
+    // What one day's issue comes to at the present supply
+    dailyIssue: growth.dailyCents(Math.round(totalSupply * 100), state.ratePercent) / 100,
+    limits: { min: GROWTH.minPercent, max: GROWTH.maxPercent, maxStep: GROWTH.maxStepPercent }
+  });
+}));
+
+// Set the yearly growth rate from the latest published GDP figure (admin only)
+router.put('/growth', auth, requireAdmin, asyncHandler(async (req, res) => {
+  const source = validate.text(req.body.source, 'Source', { max: 300 });
+  const state = await growth.setRate(req.body.ratePercent, source);
+  res.json({ ratePercent: state.ratePercent, source: state.source, setAt: state.setAt });
 }));
 
 // Create market event (admin only)

@@ -228,9 +228,18 @@ costs are fractions (0.002 = 0.2%), and zero with real prices
 #### Economy
 ```
 GET /api/market/economy
-Response: { totalSupply, moneyInCirculation, heldByBank, heldByPlayers, heldByMarketMaker, feesCollected, players }
+Response: { totalSupply, growthPercent, moneyInCirculation, heldByBank, heldByPlayers, heldByMarketMaker, feesCollected, players }
 totalSupply: all the money there is, set once; the bank holds what players and the market maker do not
 ```
+
+#### Money supply growth
+```
+GET /api/market/growth
+Response: { ratePercent, source, setAt, lastIssuedDay, dailyIssue, limits: { min, max, maxStep } }
+PUT /api/market/growth   (administrator)
+Body: { ratePercent, source }
+```
+The bank issues `supply x ratePercent / 100 / 365` into its vault once a day (UTC), from the second day, as a `supply` ledger entry. The rate follows India's real GDP growth, published quarterly: an administrator enters each new figure with its source. It must be from 0 to 10 percent and can change by at most 0.5 points at a time. The starting 6.5 is a placeholder. Turn issuing off with `GROWTH=false`.
 
 #### Latest News
 ```
