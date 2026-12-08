@@ -8,7 +8,8 @@ const { auth } = require('../middleware/auth');
 const { executeTrade } = require('../services/tradeService');
 const valuation = require('../services/valuationService');
 const benchmark = require('../services/benchmarkService');
-const { STARTING_BALANCE, RESET_THRESHOLD, ECONOMY } = require('../config/game');
+const recharge = require('../services/rechargeService');
+const { RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney, percent, fromCents } = require('../utils/money');
 const validate = require('../utils/validate');
@@ -44,7 +45,9 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   const portfolio = user.portfolio.map((item) => describeHolding(item, prices.get(item.symbol)));
   const totalValue = valuation.totalValue(user, prices);
   const baseline = await valuation.todaysBaseline(user._id, totalValue);
-  const totalPnL = roundMoney(totalValue - STARTING_BALANCE);
+  // Money bought in the shop was put in, not earned
+  const putIn = await recharge.putIn(user);
+  const totalPnL = roundMoney(totalValue - putIn);
   const dailyPnL = roundMoney(totalValue - baseline);
 
   const wait = nextResetAt(user);
@@ -55,10 +58,11 @@ router.get('/', auth, asyncHandler(async (req, res) => {
     totalValue,
     totalInvested: roundMoney(portfolio.reduce((sum, p) => sum + p.invested, 0)),
     totalPnL,
-    totalPnLPercent: percent(totalPnL, STARTING_BALANCE),
+    totalPnLPercent: percent(totalPnL, putIn),
     dailyPnL,
     dailyPnLPercent: percent(dailyPnL, baseline),
-    initialBalance: STARTING_BALANCE,
+    // The money put in: the starting money and any bought. Gains are measured from this.
+    initialBalance: putIn,
     resetThreshold: RESET_THRESHOLD,
     canReset: totalValue < RESET_THRESHOLD && !wait,
     nextResetAt: wait,

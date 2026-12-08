@@ -4,10 +4,11 @@ const Account = require('../models/Account');
 const Recharge = require('../models/Recharge');
 const User = require('../models/User');
 const Snapshot = require('../models/Snapshot');
+const Benchmark = require('../models/Benchmark');
 const ledger = require('./ledger');
 const economy = require('./economyService');
 const provider = require('./paymentProvider');
-const { RECHARGE } = require('../config/game');
+const { RECHARGE, STARTING_BALANCE } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { toCents, fromCents } = require('../utils/money');
@@ -99,6 +100,7 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
         await ledger.grant(user, recharge.gameCents, 'recharge', session);
         await user.save({ session });
         await Snapshot.updateMany({ userId: user._id }, { $inc: { value: fromCents(recharge.gameCents) } }, { session });
+        await Benchmark.updateOne({ userId: user._id }, { $inc: { value: fromCents(recharge.gameCents) } }, { session });
         recharge.status = 'paid';
         recharge.paidAt = new Date();
       }
@@ -114,6 +116,7 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
       await ledger.grant(user, -taken, 'recharge', session);
       await user.save({ session });
       await Snapshot.updateMany({ userId: user._id }, { $inc: { value: -fromCents(taken) } }, { session });
+      await Benchmark.updateOne({ userId: user._id }, { $inc: { value: -fromCents(taken) } }, { session });
       recharge.status = 'refunded';
       recharge.refundedAt = new Date();
       recharge.clawedCents = taken;
@@ -144,4 +147,7 @@ const deposits = async (users) => {
   return totals;
 };
 
-module.exports = { quote, status, create, settle, mine, deposits, validAmount };
+// The money one player has put in since they last started: the starting money and any bought
+const putIn = async (user) => STARTING_BALANCE + fromCents((await deposits([user])).get(String(user._id)) || 0);
+
+module.exports = { quote, status, create, settle, mine, deposits, putIn, validAmount };

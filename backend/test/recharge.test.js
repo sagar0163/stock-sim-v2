@@ -141,6 +141,21 @@ describe('recharge shop', () => {
     }
   });
 
+  it('does not count bought money as a gain on the portfolio, the comparison or the awards', async () => {
+    const player = await t.register();
+    const get = async (path) => (await t.request(path, { token: player.token })).body;
+    await get('/api/portfolio');
+    const started = await buy(player, RECHARGE.minOrder);
+    await pay(player, started.body.id);
+    const portfolio = await get('/api/portfolio');
+    assert.equal(portfolio.totalPnL, 0);
+    assert.equal(portfolio.initialBalance, portfolio.totalValue, 'the screen measures gains from this');
+    assert.equal(portfolio.dailyPnL, 0);
+    assert.equal(portfolio.comparison.yourPercent, 0);
+    const { achievements } = await get('/api/account/achievements');
+    assert.equal(achievements.find((a) => a.id === 'in-profit').earnedAt, null);
+  });
+
   it('only sells when a provider is connected, and cannot be paid for from the page in production', async () => {
     const player = await t.register();
     const started = await buy(player, RECHARGE.minOrder);
