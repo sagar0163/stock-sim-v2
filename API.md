@@ -281,6 +281,29 @@ GET /api/market/stats
 Response: { totalStocks, marketChange, sectors }
 ```
 
+### Recharge
+```
+GET /api/recharge
+Response: { mode, open, currency, per100, limits: { min, max, perPlayerPerDay }, canSimulate }
+
+GET /api/recharge/quote?amount=50
+Response: { gameDollars, price, currency, per100Now, per100After }
+
+GET /api/recharge/mine          (player)
+POST /api/recharge              (player)
+Body: { amount }
+Response: { id, status: "pending", gameDollars, price, paymentId, expiresAt }
+
+POST /api/recharge/webhook      (the payment provider)
+Header: X-Signature = HMAC-SHA256 of the raw body, in hex, with PAYMENT_WEBHOOK_SECRET
+Body: { paymentId, status: "succeeded" | "failed" | "refunded" }
+
+POST /api/recharge/:id/test-pay (player, test provider, never in production)
+```
+A player buys game dollars with real money. The bank pays them out of its vault, so no money is created. The price in real money per $100 rises as the vault empties, and moves at most 10% from where the day began. The vault keeps a reserve, and there are limits on one order, on a player's day and on the shop's day. Game dollars are credited only when the provider confirms the payment, and a repeated confirmation does nothing. A refund takes back the cash the player still holds; what they already spent stays with them and is recorded as `shortfallCents`. If the vault can no longer fund a paid order it becomes `refund_due`.
+
+Only a test provider exists (`PAYMENT_PROVIDER=test`, the default); any other value refuses purchases with 501. The test button works outside production only, so in production a payment must come through the signed webhook. Set `PAYMENT_WEBHOOK_SECRET` to turn the webhook on. Before real money is taken, the owner needs a payment account, a refund policy and terms reviewed by a lawyer, tax registration and age checks.
+
 ### Health
 ```
 GET /api/health
