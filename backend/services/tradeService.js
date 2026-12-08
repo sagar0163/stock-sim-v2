@@ -10,6 +10,7 @@ const { ECONOMY } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents, fromCents } = require('../utils/money');
+const { roundShares } = require('../utils/shares');
 
 const dollars = (amount) => `$${amount.toLocaleString('en-US')}`;
 
@@ -20,16 +21,17 @@ const review = (user, stock, side, quantity) => {
     throw new HttpError(409, `${stock.symbol} reached today's price limit, so trading in it stops until tomorrow`);
   }
   const holding = user.portfolio.find((p) => p.symbol === stock.symbol);
-  if (side === 'sell' && !(holding?.quantity >= quantity)) throw new HttpError(400, 'Insufficient shares');
+  if (side === 'sell' && !(roundShares(holding?.quantity || 0) >= quantity)) throw new HttpError(400, 'Insufficient shares');
 
   const terms = pricing.quote(stock, side, quantity);
+  if (terms.gross < 1) throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
   if (side === 'buy') {
     if (user.cash < terms.total) throw new HttpError(400, 'Insufficient funds');
     if (!pricing.isLive()) {
       if ((holding?.cost || 0) + terms.total > toCents(ECONOMY.positionLimit)) {
         throw new HttpError(400, `You can put at most ${dollars(ECONOMY.positionLimit)} into one company`);
       }
-      if (stock.makerShares < quantity) throw new HttpError(400, 'Not enough shares are for sale');
+      if (roundShares(stock.makerShares) < quantity) throw new HttpError(400, 'Not enough shares are for sale');
     }
   }
   if (!pricing.isLive()) {
@@ -55,27 +57,27 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
   const maker = await Account.findById('maker').session(session).lean();
   // Real prices have no supply limit, so the treasury issues any shares that are missing
   if (buying && stock.makerShares < quantity) {
-    const shares = quantity - stock.makerShares;
+    const shares = roundShares(quantity - stock.makerShares);
     await ledger.post({
       kind: 'topup',
       postings: [{ account: 'treasury', symbol, shares: -shares }, { account: 'maker', symbol, shares }]
     }, session);
-    stock.makerShares += shares;
-    stock.issued += shares;
+    stock.makerShares = roundShares(stock.makerShares + shares);
+    stock.issued = roundShares(stock.issued + shares);
   }
   // A player's sale is never refused because the market maker is short of cash
   if (!buying && (maker?.cents || 0) < terms.gross) {
     const cents = terms.gross - (maker?.cents || 0);
     await ledger.post({
       kind: 'topup',
-      postings: [{ account: 'treasury', cents: -cents }, { account: 'maker', cents }]
+      postings: [{ account: 'bank', cents: -cents }, { account: 'maker', cents }]
     }, session);
   }
 
   user.cash -= direction * terms.total;
   if (buying) {
     if (holding) {
-      holding.quantity += quantity;
+      holding.quantity = roundShares(holding.quantity + quantity);
       holding.cost += terms.total;
     } else {
       user.portfolio.push({ symbol, name, quantity, cost: terms.total });
@@ -83,9 +85,9 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
   } else {
     const cost = Math.round((holding.cost * quantity) / holding.quantity);
     record.realizedPnl = fromCents(terms.total - cost);
-    holding.quantity -= quantity;
+    holding.quantity = roundShares(holding.quantity - quantity);
     holding.cost -= cost;
-    if (holding.quantity === 0) user.portfolio = user.portfolio.filter((p) => p.symbol !== symbol);
+    if (holding.quantity <= 0) user.portfolio = user.portfolio.filter((p) => p.symbol !== symbol);
   }
 
   await ledger.post({
@@ -95,13 +97,13 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
     postings: [
       { account: player, cents: -direction * terms.total, symbol, shares: direction * quantity },
       { account: 'maker', cents: direction * terms.gross, symbol, shares: -direction * quantity },
-      { account: 'treasury', cents: terms.fee }
+      { account: 'bank', cents: terms.fee }
     ]
   }, session);
-  if (terms.fee) await Account.updateOne({ _id: 'treasury' }, { $inc: { fees: terms.fee } }, { session });
+  if (terms.fee) await Account.updateOne({ _id: 'bank' }, { $inc: { fees: terms.fee } }, { session });
 
   // The order moves the price
-  const after = { ...stock, makerShares: stock.makerShares - direction * quantity };
+  const after = { ...stock, makerShares: roundShares(stock.makerShares - direction * quantity) };
   const date = pricing.dayKey();
   if (pricing.isLive()) {
     // The real price stays put; the reference price absorbs the change in shares sold

@@ -19,7 +19,7 @@ const reached = ({ type, side, price }, market) => {
 // paid or received for each share must be no worse than the limit
 const acceptable = (order) => (terms) => {
   if (order.type === 'stop') return true;
-  const limit = toCents(order.price) * order.quantity;
+  const limit = Math.round(toCents(order.price) * order.quantity);
   return order.side === 'buy' ? terms.gross <= limit : terms.gross >= limit;
 };
 

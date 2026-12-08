@@ -12,7 +12,7 @@ All protected routes require Bearer token:
 Authorization: Bearer <token>
 ```
 
-Amounts and percentages are JSON numbers. Requests and responses are JSON, and request bodies are limited to 10 KB. Other websites cannot call the API unless listed in `CORS_ORIGINS`.
+Amounts and percentages are JSON numbers. Shares can be split into thousandths. Requests and responses are JSON, and request bodies are limited to 10 KB. Other websites cannot call the API unless listed in `CORS_ORIGINS`.
 
 ## Endpoints
 
@@ -57,6 +57,7 @@ sort: symbol, price_asc, price_desc, gainers, losers; limit: up to 600
 Response: { stocks: [{ symbol, name, price, previousPrice, change, changePercent, dayOpen, dayDate, volume, sector, k, halted, spark }], total, totalPages, currentPage }
 change and changePercent are measured from the day's open (UTC)
 k: how far one share moves the price, used to estimate an order
+status: "active", or "distressed" while a company is under a cloud and may fail
 halted: the price reached the daily limit, so the company cannot be traded until the next day
 ```
 
@@ -106,7 +107,7 @@ positionLimit: the most you can put into one company, or null with real prices
 POST /api/portfolio/buy
 Headers: Authorization: Bearer <token>
 Body: { symbol: "AAPL", quantity: 10, requestId?, worstTotal? }
-quantity: whole number from 1 to 1,000,000
+quantity: from 0.001 to 1,000,000 shares, with up to three decimals
 requestId: optional, 8-64 characters; repeating it does not trade again
 worstTotal: optional, the most you will pay in dollars, including the fee
 Response: { message, transaction: { symbol, name, quantity, price, fee, total, realizedPnl }, balance }
@@ -130,7 +131,7 @@ is marked failed. At most 20 can wait. Starting again removes them.
 POST /api/portfolio/sell
 Headers: Authorization: Bearer <token>
 Body: { symbol: "AAPL", quantity: 5, requestId?, worstTotal? }
-quantity: whole number from 1 to 1,000,000
+quantity: from 0.001 to 1,000,000 shares, with up to three decimals
 requestId: optional, 8-64 characters; repeating it does not trade again
 worstTotal: optional, the least you will accept in dollars, after the fee
 Response: { message, transaction: { symbol, name, quantity, price, fee, total, realizedPnl }, balance }
@@ -176,6 +177,7 @@ Response: { transactions, totalPages, currentPage, total }
 GET /api/transactions/summary
 Headers: Authorization: Bearer <token>
 Response: { totalTransactions, totalBought, totalSold, netInvestment, realizedPnl, fees }
+realizedPnl includes shares written off when a company fails
 ```
 
 ### Leaderboard
@@ -209,8 +211,8 @@ POST /api/account/reset
 Headers: Authorization: Bearer <token>
 Body: { confirm: "RESET" }
 Response: { message, balance }
-Only when total value is below $50,000, and once in 7 days (otherwise 403). Sells your holdings to
-the market maker, returns your cash to the treasury, issues $100,000 and deletes trade history.
+Only when total value is below half the starting money, and once in 7 days (otherwise 403). Sells your holdings to
+the market maker, returns your cash to the bank's vault, pays the starting money from it and deletes trade history.
 409 if a company you hold is halted or selling would cross its daily limit.
 ```
 
@@ -226,7 +228,8 @@ costs are fractions (0.002 = 0.2%), and zero with real prices
 #### Economy
 ```
 GET /api/market/economy
-Response: { moneyInCirculation, heldByPlayers, heldByMarketMaker, feesCollected, players }
+Response: { totalSupply, moneyInCirculation, heldByBank, heldByPlayers, heldByMarketMaker, feesCollected, players }
+totalSupply: all the money there is, set once; the bank holds what players and the market maker do not
 ```
 
 #### Latest News

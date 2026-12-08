@@ -18,7 +18,7 @@
     <section class="card auth">
       <div class="logo" aria-hidden="true">↗</div>
       <h1>Stock Sim</h1>
-      <p class="muted">Practise trading with $100,000 of virtual cash.</p>
+      <p class="muted">Practise trading with {{ money(market.startingBalance) }} of virtual cash.</p>
 
       <form @submit.prevent="submitAuth" novalidate>
         <label v-if="auth.register">Username
@@ -137,7 +137,7 @@
                 <hold-button side="sell" :symbol="focused.symbol" :cost="sellCost" :max="heldShares(focused.symbol)" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
               </div>
               <div class="line">
-                <small class="muted">{{ stage.busy ? 'Sending your order…' : focused.halted ? 'This price reached today\'s limit. Trading resumes tomorrow.' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
+                <small class="muted">{{ stage.busy ? 'Sending your order…' : focused.halted ? 'This price reached today\'s limit. Trading resumes tomorrow.' : focused.status === 'distressed' ? 'Under a cloud: this company may fail, and shares in a failed company are worth nothing.' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
                 <button class="link" @click="openTrade(focused.symbol)">Type an exact amount</button>
               </div>
             </div>
@@ -251,7 +251,7 @@
 
           <div v-if="totals" class="card reset">
             <h3>Start again</h3>
-            <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to $100,000, once a week. This sells your holdings, returns your cash to the treasury, deletes your trade history, and the leaderboard shows that you reset.</p>
+            <p class="muted">If your total value falls below {{ money(totals.resetThreshold) }}, you can reset to {{ money(market.startingBalance) }}, once a week. This sells your holdings, returns your cash to the bank, deletes your trade history, and the leaderboard shows that you reset.</p>
             <p v-if="totals.nextResetAt" class="muted">You can next reset after {{ when(totals.nextResetAt) }}.</p>
             <button v-if="!confirmReset" class="btn" :disabled="!totals.canReset" @click="confirmReset = true">Reset my account</button>
             <div v-else class="line"><button class="btn danger" :disabled="loading.reset" @click="resetAccount">Yes, delete and reset</button><button class="btn" @click="confirmReset = false">Cancel</button></div>
@@ -307,7 +307,7 @@
               <tbody>
                 <tr v-for="t in history.items" :key="t._id">
                   <td data-label="Date">{{ when(t.timestamp) }}</td>
-                  <td data-label="Type"><span class="badge" :class="t.type">{{ t.type }}</span></td>
+                  <td data-label="Type"><span class="badge" :class="t.type">{{ t.type === 'writeoff' ? 'written off' : t.type }}</span></td>
                   <td data-label="Symbol"><strong>{{ t.symbol }}</strong></td>
                   <td data-label="Shares">{{ t.quantity }}</td>
                   <td data-label="Price">{{ money(t.price) }}</td>
@@ -353,11 +353,12 @@
             <h3>Where the money is</h3>
             <dl>
               <div><dt>Held by players</dt><dd>{{ money(economy.heldByPlayers) }}</dd></div>
+              <div><dt>Held by the bank</dt><dd>{{ money(economy.heldByBank) }}</dd></div>
               <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
-              <div><dt>Fees returned to the treasury</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
+              <div><dt>Fees returned to the bank</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
             </dl>
-            <small class="muted">The treasury issues all money. A trade only moves it between accounts. <term name="maker">What is the market maker?</term></small>
+            <small class="muted">The central bank holds all the money that is not with players or the market maker. A trade only moves it between accounts. <term name="maker">What is the market maker?</term></small>
           </div>
         </section>
 
@@ -434,7 +435,7 @@
         <template v-if="guide.step === 0">
           <h3 id="guide-title">Pick a company</h3>
           <p>Each bubble is a company. Its size shows how far the price has moved today, green for up and red for down. A gold ring means your money is in it.</p>
-          <p>Tap a bubble to see its price and trade it. The aim is to grow your net worth from $100,000 of virtual cash.</p>
+          <p>Tap a bubble to see its price and trade it. The aim is to grow your net worth from {{ money(market.startingBalance) }} of virtual cash.</p>
         </template>
         <template v-else-if="guide.step === 1">
           <h3 id="guide-title">Hold to buy or sell</h3>
@@ -486,7 +487,7 @@
         </label>
 
         <template v-if="trade.kind !== 'market'">
-          <label>Shares <input v-model.number="trade.quantity" type="number" inputmode="numeric" min="1" step="1"></label>
+          <label>Shares <input v-model.number="trade.quantity" type="number" inputmode="decimal" min="0.001" step="0.001"></label>
           <label>{{ trade.kind === 'stop' ? 'Sell if the price falls to' : trade.side === 'buy' ? 'Pay at most, per share' : 'Accept at least, per share' }}
             <input v-model.number="trade.target" type="number" inputmode="decimal" min="0.01" step="0.01">
           </label>
@@ -499,9 +500,9 @@
         <template v-else-if="!trade.review">
           <label>Shares
             <span class="stepper">
-              <button type="button" class="btn" aria-label="One share fewer" :disabled="trade.quantity <= 1" @click="trade.quantity--">−</button>
-              <input v-model.number="trade.quantity" type="number" inputmode="numeric" min="1" step="1" @keyup.enter="!tradeProblem && reviewOrder()">
-              <button type="button" class="btn" aria-label="One share more" @click="trade.quantity = (Number(trade.quantity) || 0) + 1">＋</button>
+              <button type="button" class="btn" aria-label="One share fewer" :disabled="!(trade.quantity > 0.001)" @click="trade.quantity = Math.max(0.001, Math.round(((Number(trade.quantity) || 0) - 1) * 1000) / 1000)">−</button>
+              <input v-model.number="trade.quantity" type="number" inputmode="decimal" min="0.001" step="0.001" @keyup.enter="!tradeProblem && reviewOrder()">
+              <button type="button" class="btn" aria-label="One share more" @click="trade.quantity = Math.round(((Number(trade.quantity) || 0) + 1) * 1000) / 1000">＋</button>
               <button type="button" class="btn" :disabled="!maxQuantity" @click="trade.quantity = maxQuantity">Max</button>
             </span>
           </label>
@@ -512,6 +513,7 @@
             <div><dt>You hold</dt><dd>{{ held }} shares</dd></div>
             <div><dt>Cash</dt><dd>{{ portfolio ? money(portfolio.balance) : '…' }}</dd></div>
           </dl>
+          <p v-if="selected && selected.status === 'distressed'" class="error">This company is under a cloud. It may fail, and shares in a failed company are worth nothing.</p>
           <p v-if="tradeProblem" class="error">{{ tradeProblem }}</p>
           <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
           <button class="btn block" :class="trade.side === 'buy' ? 'success' : 'danger'" :disabled="!!tradeProblem || !portfolio" @click="reviewOrder">Review {{ trade.side }} order</button>

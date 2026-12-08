@@ -105,7 +105,7 @@ describe('pricing', () => {
   it('rejects a ledger entry that does not balance', () => {
     assert.throws(() => ledger.assertBalanced([{ account: 'maker', cents: 1 }]));
     assert.throws(() => ledger.assertBalanced([{ account: 'maker', symbol: 'A', shares: 1 }]));
-    assert.throws(() => ledger.assertBalanced([{ account: 'maker', cents: 0.5 }, { account: 'treasury', cents: -0.5 }]));
+    assert.throws(() => ledger.assertBalanced([{ account: 'maker', cents: 0.5 }, { account: 'bank', cents: -0.5 }]));
   });
 });
 
@@ -198,12 +198,65 @@ describe('economy', () => {
     assert.equal(body.moneyInCirculation, ECONOMY.makerCash + 100000 - 10.02);
   });
 
+  it('funds new players from the bank and never creates money', async () => {
+    const before = await t.request('/api/market/economy');
+    assert.equal(before.body.totalSupply, ECONOMY.supply);
+    await t.register();
+    const { body } = await t.request('/api/market/economy');
+    assert.equal(body.totalSupply, ECONOMY.supply);
+    assert.equal(body.heldByBank, ECONOMY.supply - ECONOMY.makerCash - 100000);
+    assert.equal(await t.LedgerEntry.countDocuments({ kind: 'supply' }), 1);
+    await t.assertBalanced();
+  });
+
+  it('refuses a sign-up when the bank has no money left, and creates nothing', async () => {
+    await mongoose.connection.transaction((session) => ledger.post({
+      kind: 'issue', postings: [{ account: 'bank', cents: -(5000 * 100) }, { account: 'maker', cents: 5000 * 100 }]
+    }, session)).catch(() => {});
+    const { cents } = await t.Account.findById('bank').lean();
+    await mongoose.connection.transaction((session) => ledger.post({
+      kind: 'issue', postings: [{ account: 'bank', cents: -(cents - 5000 * 100) }, { account: 'maker', cents: cents - 5000 * 100 }]
+    }, session));
+    const users = await t.User.countDocuments();
+    const response = await t.request('/api/auth/register', {
+      method: 'POST', body: { username: 'latecomer', email: 'late@example.test', password: 'test-password-1' }
+    });
+    assert.equal(response.status, 503);
+    assert.equal(await t.User.countDocuments(), users);
+    await t.assertBalanced();
+  });
+
+  it('leaves an empty database alone so that it can be seeded', async () => {
+    await Promise.all([t.Stock.deleteMany({}), t.LedgerEntry.deleteMany({}), t.Account.deleteMany({})]);
+    assert.equal(await t.economy.open(), 0);
+    assert.equal(await t.LedgerEntry.countDocuments(), 0);
+    assert.equal(await t.Account.countDocuments(), 0);
+  });
+
+  it('turns an old treasury into a supply without changing money in circulation', async () => {
+    const player = await t.register();
+    await t.order(player, 'buy', 'AAPL', 100);
+    const before = await t.request('/api/market/economy');
+    // Rebuild the accounts as the version with a treasury kept them
+    const bank = await t.Account.findById('bank').lean();
+    const supply = await t.Account.findById('supply').lean();
+    await t.Account.deleteMany({ _id: { $in: ['bank', 'supply'] } });
+    await t.Account.create({ _id: 'treasury', cents: supply.cents + bank.cents, fees: bank.fees });
+    await mongoose.connection.transaction((session) => t.economy.ensureBank(session));
+    const after = await t.request('/api/market/economy');
+    assert.equal(after.body.moneyInCirculation, before.body.moneyInCirculation);
+    assert.equal(after.body.feesCollected, before.body.feesCollected);
+    assert.equal(after.body.heldByBank, ECONOMY.bankReserve);
+    assert.equal(after.body.totalSupply, before.body.moneyInCirculation + ECONOMY.bankReserve);
+    await t.assertBalanced();
+  });
+
   it('adds money when the market maker cannot pay for a sale', async () => {
     const player = await t.register();
     await t.order(player, 'buy', 'AAPL', 100);
     const { cents } = await t.Account.findById('maker').lean();
     await mongoose.connection.transaction((session) => ledger.post({
-      kind: 'issue', postings: [{ account: 'maker', cents: -cents }, { account: 'treasury', cents }]
+      kind: 'issue', postings: [{ account: 'maker', cents: -cents }, { account: 'bank', cents }]
     }, session));
     assert.equal((await t.order(player, 'sell', 'AAPL', 100)).status, 200);
     assert.equal(await t.LedgerEntry.countDocuments({ kind: 'topup' }), 1);
@@ -236,7 +289,7 @@ describe('economy', () => {
     await t.setPrice('AAPL', 100);
     process.env.FINNHUB_API_KEY = 'test-key';
     try {
-      await t.setCash(player.id, 100000000);
+      await t.setCash(player.id, 20000000);
       const { makerShares } = await t.Stock.findOne({ symbol: 'AAPL' }).lean();
       // More than the maker holds, and far past the position limit
       const quantity = makerShares + 10;

@@ -453,7 +453,7 @@ window.Floor = (() => {
 
       const step = () => {
         progress.value = Math.min(1, (performance.now() - started) / HOLD_MS);
-        amount.value = Math.min(props.max, Math.max(1, Math.floor(props.max * progress.value ** 1.7)));
+        amount.value = Math.min(props.max, Math.max(0.001, Math.floor(props.max * progress.value ** 1.7 * 1000) / 1000));
         frame = requestAnimationFrame(step);
       };
       const cancel = () => {
@@ -462,7 +462,7 @@ window.Floor = (() => {
         progress.value = 0;
       };
       const start = () => {
-        if (holding.value || props.disabled || props.max < 1) return;
+        if (holding.value || props.disabled || props.max < 0.001) return;
         holding.value = true;
         started = performance.now();
         step();
@@ -473,7 +473,7 @@ window.Floor = (() => {
         const quantity = Math.min(amount.value, props.max);
         cancel();
         if (short) emit('exact', props.side);
-        else if (quantity >= 1) {
+        else if (quantity >= 0.001) {
           navigator.vibrate?.(25);
           emit('order', { side: props.side, symbol: props.symbol, quantity });
         }
@@ -485,11 +485,11 @@ window.Floor = (() => {
       const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return () => {
         const verb = props.side === 'buy' ? 'buy' : 'sell';
-        const idle = props.blocked || (props.max < 1
+        const idle = props.blocked || (props.max < 0.001
           ? (verb === 'buy' ? 'not enough cash' : 'you own none')
           : (verb === 'buy' ? `up to ${props.max} shares` : `you own ${props.max}`));
         return h('button', {
-          type: 'button', class: ['hold', verb], disabled: props.disabled || props.max < 1,
+          type: 'button', class: ['hold', verb], disabled: props.disabled || props.max < 0.001,
           'aria-description': 'Hold to choose the amount and let go to trade. Press briefly to type an exact amount.',
           onPointerdown: (event) => {
             if (event.button !== 0) return;

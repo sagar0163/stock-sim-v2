@@ -3,7 +3,7 @@ const router = express.Router();
 const Stock = require('../models/Stock');
 const pricing = require('../services/pricing');
 const history = require('../services/historyService');
-const { MARKET, MAX_ORDER_QUANTITY } = require('../config/game');
+const { MARKET } = require('../config/game');
 const { LIST_FIELDS } = require('../services/marketSimulator');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
@@ -76,7 +76,7 @@ router.get('/search/:query', asyncHandler(async (req, res) => {
 router.get('/:symbol/quote', asyncHandler(async (req, res) => {
   const symbol = validate.symbol(req.params.symbol);
   const side = validate.oneOf(req.query.side, 'side', ['buy', 'sell'], 'buy');
-  const quantity = validate.integer(req.query.quantity, 'quantity', { min: 1, max: MAX_ORDER_QUANTITY, fallback: 1 });
+  const quantity = validate.quantity(req.query.quantity === undefined || req.query.quantity === '' ? 1 : Number(req.query.quantity));
   const stock = await Stock.findOne({ symbol }, '-priceHistory').lean();
   if (!stock) {
     throw new HttpError(404, 'Stock not found');

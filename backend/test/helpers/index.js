@@ -1,8 +1,10 @@
 // Runs the real app over HTTP against a MongoDB replica set
+process.env.GAME_SCALE = process.env.GAME_SCALE || '1';
 process.env.JWT_SECRET = 'test-only-secret';
 process.env.AUTH_RATE_LIMIT = '1000';
 process.env.API_RATE_LIMIT = '100000';
 process.env.AUTO_NEWS = 'false';
+process.env.LIFECYCLE = 'false';
 delete process.env.FINNHUB_API_KEY;
 delete process.env.CORS_ORIGINS;
 
@@ -19,13 +21,15 @@ const LedgerEntry = require('../../models/LedgerEntry');
 const Benchmark = require('../../models/Benchmark');
 const DailyBar = require('../../models/DailyBar');
 const Order = require('../../models/Order');
+const Delisting = require('../../models/Delisting');
+const LifecycleState = require('../../models/LifecycleState');
 const MarketIndex = require('../../models/MarketIndex');
 const valuation = require('../../services/valuationService');
 const economy = require('../../services/economyService');
 const ledger = require('../../services/ledger');
 const pricing = require('../../services/pricing');
 
-const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order];
+const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState];
 
 // Every test file uses its own database, which is deleted afterwards
 const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';
@@ -128,5 +132,5 @@ const assertBalanced = async () => assert.deepEqual(await economy.check(), []);
 
 module.exports = {
   start, stop, resetData, request, register, order, setPrice, setCash, cashOf, assertBalanced,
-  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, valuation, economy
+  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, Order, Delisting, LifecycleState, valuation, economy
 };

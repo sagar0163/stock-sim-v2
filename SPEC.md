@@ -20,7 +20,7 @@
   username: String,
   email: String,
   password: String (hashed),
-  cash: Number,           // Virtual cash in whole cents (starts at $100,000)
+  cash: Number,           // Virtual cash in whole cents (starts at $100)
   portfolio: [{
     symbol: String,
     quantity: Number,
@@ -67,10 +67,10 @@
 }
 ```
 
-### Account (the treasury and the market maker)
+### Account (the bank, the supply, the treasury and the market maker)
 ```javascript
 {
-  _id: String,           // "treasury" or "maker"
+  _id: String,           // "bank" (vault), "supply" (negative: all money created), "treasury" (shares only) or "maker"
   cents: Number,
   fees: Number           // Fees collected, in cents
 }
@@ -149,9 +149,9 @@
 - AI traders (optional)
 
 ### 10. Economy
-- A treasury issues all money and shares; a market maker is the other side of every trade
+- A central bank holds a fixed money supply and a treasury issues shares; a market maker is the other side of every trade
 - Price = reference price × e^(k × shares the market maker has sold)
-- 0.2% spread and a 0.1% fee on each side; at most $200,000 into one company
+- 0.2% spread and a 0.1% fee on each side; at most $200 into one company
 - A 20% move from the day's open halts a company until the next day
 - With real prices there are no costs, price effects, limits or halts
 
@@ -211,7 +211,7 @@
 
 ## Acceptance Criteria
 1. Users can register and login
-2. Users start with $100,000 virtual cash
+2. Users start with $100 virtual cash
 3. Stock prices update in real-time
 4. Users can buy/sell stocks
 5. Portfolio value updates correctly

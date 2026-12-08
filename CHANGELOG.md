@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 **Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.
 
 ### Added
-- A closed economy: a treasury issues all money and shares, a market maker is the other side of every trade, and every movement is recorded in a double-entry ledger.
+- A closed economy: a central bank holds all the money in a fixed supply, a treasury issues shares, a market maker is the other side of every trade, and every movement is recorded in a double-entry ledger.
 - Orders move prices. Order forms and held buttons show what you will pay or receive, the fee and the price afterwards.
 - A "Where the money is" summary on the leaderboard, and `GET /api/market/economy`.
 - `GET /api/stocks/:symbol/quote`, and an optional `worstTotal` that refuses an order if the price has moved too far.
@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 
 - Charts for 1 month, 3 months and 1 year, with the average of all companies, and `GET /api/stocks/:symbol/daily`. A simulated market with no history is given an invented year.
 - Limit and stop-loss orders that wait for a price, listed under Portfolio, and `/api/orders`.
+- New companies list from time to time, and a company can come under a cloud and then fail: its shares are written off (a "written off" entry in history), open orders on it end and it leaves the market. Companies show `status` ("active" or "distressed") in `GET /api/stocks`. Failures and listings only happen in simulated mode, once a day, and can be turned off with `LIFECYCLE=false`.
+- Fractional shares, down to a thousandth of a share. The ledger and the accounts check compare share balances to the thousandth. An order worth less than a cent is refused.
+- A central bank vault holds a fixed money supply, and players start with $100 (set by `GAME_SCALE`, default 0.001; the amounts in the rules below are for 1). New players, the market maker and resets are paid from it, and sign-ups or sales are refused if it runs out. A market that had a treasury is upgraded on start, with no change to money in circulation.
 
 ### Changed
 - Simulated companies move partly together, as a market and by sector, and swing about 2% a day instead of about 6%.

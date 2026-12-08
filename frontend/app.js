@@ -114,7 +114,7 @@ createApp({
     const view = ref('dashboard');
     const menuOpen = ref(false);
     const connected = ref(false);
-    const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 } });
+    const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 }, startingBalance: 0 });
     const quotes = reactive({});
     const loading = reactive({});
     const toasts = ref([]);
@@ -442,7 +442,7 @@ createApp({
       if (!stock || !portfolio.value || stock.halted) return 0;
       const limit = portfolio.value.positionLimit;
       const room = limit ? limit - investedIn(stock.symbol) : Infinity;
-      return Math.max(0, Math.floor((Math.min(portfolio.value.balance, room) * 0.995) / stock.price));
+      return Math.max(0, Math.floor(((Math.min(portfolio.value.balance, room) * 0.995) / stock.price) * 1000) / 1000);
     };
     // The worst total the player accepts: half a percent from what they were shown
     const worstFor = (side, total) => round(side === 'buy' ? total * 1.005 + 0.02 : Math.max(0, total * 0.995 - 0.02));
@@ -530,13 +530,14 @@ createApp({
     const dialog = ref(null);
     const selected = computed(() => quotes[trade.symbol] || null);
     const held = computed(() => holdings.value.find((p) => p.symbol === trade.symbol)?.quantity || 0);
+    const isShares = (q) => typeof q === 'number' && q >= 0.001 && Math.round(q * 1000) / 1000 === q;
     const maxQuantity = computed(() => {
       if (!selected.value || !portfolio.value) return 0;
       return trade.side === 'sell' ? held.value : mostToBuy(selected.value);
     });
     const estimate = computed(() => orderValue(selected.value, trade.side, Number(trade.quantity) || 0));
     const tradeProblem = computed(() => {
-      if (!Number.isInteger(trade.quantity) || trade.quantity < 1) return 'Enter a whole number of shares.';
+      if (!isShares(trade.quantity)) return 'Enter an amount of shares from 0.001, with up to three decimals.';
       if (!portfolio.value) return '';
       if (selected.value?.halted) return 'This price reached today\'s limit, so trading stops until tomorrow.';
       if (trade.side === 'sell') return trade.quantity > held.value ? `You hold ${held.value} shares.` : '';
@@ -554,7 +555,7 @@ createApp({
       if (kind !== 'market' && selected.value) trade.target = round(selected.value.price * (kind === 'stop' ? 0.95 : 1));
     });
     const orderProblem = computed(() => {
-      if (!Number.isInteger(trade.quantity) || trade.quantity < 1) return 'Enter a whole number of shares.';
+      if (!isShares(trade.quantity)) return 'Enter an amount of shares from 0.001, with up to three decimals.';
       if (!(trade.target >= 0.01)) return 'Enter a price.';
       if (trade.side === 'sell' && trade.quantity > held.value) return `You hold ${held.value} shares.`;
       if (trade.kind === 'stop' && trade.target >= selected.value?.price) return 'A stop-loss price must be below the present price.';

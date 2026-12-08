@@ -5,12 +5,13 @@ const newsTemplates = require('./newsTemplates');
 const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
+const lifecycle = require('./lifecycleService');
 const { MARKET, SECTORS } = require('../config/game');
 const { roundMoney } = require('../utils/money');
 const { exclusive } = require('../utils/queue');
 
 // k, how strongly orders move the price, lets the web app show what an order will come to
-const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpen dayDate volume sector k';
+const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpen dayDate volume sector k status';
 
 // Quotes fetched per tick in live mode; the free tier allows 60 a minute
 const LIVE_QUOTES_PER_TICK = 4;
@@ -148,6 +149,7 @@ class MarketSimulator {
       await history.record(date);
     });
 
+    await lifecycle.maybeRun();
     await orders.run();
 
     await this.broadcast();

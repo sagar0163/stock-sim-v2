@@ -6,7 +6,7 @@ const marketSimulator = require('../services/marketSimulator');
 const economy = require('../services/economyService');
 const pricing = require('../services/pricing');
 const { auth, requireAdmin } = require('../middleware/auth');
-const { SECTORS, MARKET } = require('../config/game');
+const { SECTORS, MARKET, STARTING_BALANCE } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney } = require('../utils/money');
 const validate = require('../utils/validate');
@@ -18,7 +18,10 @@ const running = () => ({ active: true, endTime: { $gt: new Date() } });
 
 // Where prices come from, so that the app can say so
 router.get('/status', (req, res) => {
-  res.json({ mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS, costs: pricing.costs() });
+  res.json({
+    mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS, costs: pricing.costs(),
+    startingBalance: STARTING_BALANCE
+  });
 });
 
 // Where the money is
