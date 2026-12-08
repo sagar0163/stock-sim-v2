@@ -18,12 +18,12 @@ const transactionSchema = new mongoose.Schema({
   type: {
     type: String,
     required: true,
-    enum: ['buy', 'sell']
+    enum: ['buy', 'sell', 'writeoff']
   },
   quantity: {
     type: Number,
     required: true,
-    min: 1
+    min: 0.001
   },
   // The average price per share, before the fee
   price: {

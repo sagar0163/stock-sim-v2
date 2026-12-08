@@ -8,7 +8,7 @@ const orderSchema = new mongoose.Schema({
   side: { type: String, enum: ['buy', 'sell'], required: true },
   // limit: only at this price or better. stop: sell at whatever is offered once the price falls this far.
   type: { type: String, enum: ['limit', 'stop'], required: true },
-  quantity: { type: Number, required: true, min: 1 },
+  quantity: { type: Number, required: true, min: 0.001 },
   // Dollars per share
   price: { type: Number, required: true },
   status: { type: String, enum: ['open', 'filled', 'cancelled', 'failed'], default: 'open' },

@@ -48,7 +48,7 @@ describe('trading', () => {
   });
 
   it('refuses invalid orders and changes nothing', async () => {
-    const bad = [1.5, 0, -1, '2', null, 1e9, undefined, [1]];
+    const bad = [1.2345, 0.0004, 0, -1, '2', null, 1e9, undefined, [1]];
     for (const quantity of bad) {
       assert.equal((await t.order(player, 'buy', 'AAPL', quantity)).status, 400, String(quantity));
     }

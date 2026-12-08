@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 // One movement of money or shares. Entries are only ever added, and each one balances:
 // its cents add up to zero, and so do the shares of every symbol.
 const postingSchema = new mongoose.Schema({
-  // 'treasury', 'maker' or a player's id
+  // 'bank', 'supply', 'treasury' (shares only), 'maker' or a player's id
   account: { type: String, required: true },
   cents: { type: Number },
   symbol: { type: String },
@@ -11,7 +11,7 @@ const postingSchema = new mongoose.Schema({
 }, { _id: false });
 
 const ledgerEntrySchema = new mongoose.Schema({
-  kind: { type: String, required: true, enum: ['issue', 'grant', 'trade', 'topup', 'reset', 'convert'] },
+  kind: { type: String, required: true, enum: ['issue', 'grant', 'trade', 'topup', 'reset', 'convert', 'supply', 'delist'] },
   postings: { type: [postingSchema], required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   requestId: { type: String },

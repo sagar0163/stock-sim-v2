@@ -1,29 +1,56 @@
 // Shared game rules
-const STARTING_BALANCE = 100000;
+
+// Every money amount below is written for a game where a player starts with $100,000 and
+// is multiplied by this. The default of 0.001 gives a $100 start. Tests use 1.
+const SCALE = Number(process.env.GAME_SCALE) || 0.001;
+const scaled = (dollars) => Math.round(dollars * SCALE * 100) / 100;
+
+const STARTING_BALANCE = scaled(100000);
 
 // A player may start again once their total value falls below this
-const RESET_THRESHOLD = 50000;
+const RESET_THRESHOLD = scaled(50000);
 
 const MAX_ORDER_QUANTITY = 1000000;
+// Shares can be split into thousandths
+const MIN_ORDER_QUANTITY = 0.001;
 
 // The closed economy. Money amounts are in dollars unless the name says cents.
 const ECONOMY = {
   // Gap between what the market maker charges and what it pays, as a share of the price
   spread: 0.002,
-  // Paid to the treasury on each side of a trade
+  // Paid to the bank on each side of a trade
   feeRate: 0.001,
-  // How far one dollar of buying moves a price, as a share of it: $100,000 moves it 0.2%
-  impactPerDollar: 2e-8,
+  // How far one dollar of buying moves a price, as a share of it. At full scale $100,000
+  // moves it 0.2%; a smaller economy moves prices as much for proportionally less money.
+  impactPerDollar: 2e-8 / SCALE,
   // Shares of each company the market maker starts with, by value
-  makerSharesValue: 5000000,
-  makerCash: 10000000,
+  makerSharesValue: scaled(5000000),
+  makerCash: scaled(10000000),
+  // All the money there will ever be, set once when the market opens: the market maker's
+  // cash plus a vault that funds 1,000 players. The central bank's vault holds whatever
+  // players and the market maker do not.
+  supply: scaled(110000000),
+  // Added to the vault when an older market with a treasury is converted
+  bankReserve: scaled(100000000),
   // The most a player may have paid for the shares they hold in one company
-  positionLimit: 200000,
+  positionLimit: scaled(200000),
   resetWaitMs: 7 * 24 * 60 * 60 * 1000,
   checkIntervalMs: 60 * 1000
 };
 
+
 const MARKET = {
+  // Companies list and fail over the days. Odds are per company per day, and run once a day.
+  lifecycle: {
+    maxCompanies: 30,
+    minCompanies: 12,
+    listChance: 0.35,
+    distressChance: 0.004,
+    // Days under a cloud before the company fails or recovers, the fall each day, and the chance it fails
+    distressDays: 3,
+    distressDrop: 0.15,
+    failChance: 0.7
+  },
   tickMs: 5000,
   // Standard deviation of one tick's random move (0.00015 = 0.015%, about 2% a day)
   tickVolatility: 0.00015,
@@ -59,9 +86,11 @@ const SECTOR_ALIASES = {
 const normalizeSector = (sector) => SECTOR_ALIASES[sector] || sector;
 
 module.exports = {
+  SCALE,
   STARTING_BALANCE,
   RESET_THRESHOLD,
   MAX_ORDER_QUANTITY,
+  MIN_ORDER_QUANTITY,
   ECONOMY,
   MARKET,
   SECTORS,

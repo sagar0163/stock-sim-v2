@@ -29,6 +29,10 @@ const stockSchema = new mongoose.Schema({
   // Shares in existence, and how many of them the market maker holds
   issued: Number,
   makerShares: Number,
+  // A company can come under a cloud before it fails: see services/lifecycleService.js
+  status: { type: String, enum: ['active', 'distressed'], default: 'active' },
+  distressDays: { type: Number, default: 0 },
+  listedAt: Date,
   previousPrice: {
     type: Number,
     default: 0

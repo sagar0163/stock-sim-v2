@@ -12,9 +12,9 @@ Virtual stock trading game with real-time market simulation. No real money is in
 
 - 🫧 The Floor: a live market map by sector, with your holdings ringed and news rippling through it
 - ✏️ Draw where a price will go in the next minute and score it (points only, kept on your device)
-- 📈 Trading with $100,000 of virtual cash: hold to size an order and let go, or type an exact amount and confirm
+- 📈 Trading with $100 of virtual cash: hold to size an order and let go, or type an exact amount and confirm
 - 📊 Live prices every 5 seconds, simulated by default or from Finnhub with an API key
-- 🏦 A closed economy: every cent is issued by a treasury, trades are made with a market maker, and orders move prices
+- 🏦 A closed economy: the money supply is fixed and held by a central bank, trades are made with a market maker, and orders move prices
 - 📰 Market news that moves sectors and expires
 - 💼 Portfolio value, daily and total profit and loss, and allocation
 - 👥 All-time, weekly and daily leaderboards
@@ -115,11 +115,11 @@ To go back to 2.0, stop the server, drop the database (restoring over it would l
 
 ## The economy
 
-- A **treasury** issues all money and shares. New players get $100,000 from it. A **market maker** starts with $10,000,000 and $5,000,000 of each company's shares, and is the other side of every trade.
+- A **central bank** holds a fixed money supply of $110,000 (a $100,000 vault plus the market maker's $10,000), and a **treasury** issues shares. New players get $100 from the vault; no money is created after the market opens. If the vault runs out, new sign-ups and sales the market maker cannot pay for are refused. A **market maker** starts with $10,000 and $5,000 of each company's shares, and is the other side of every trade.
 - Every movement is a balanced entry in a ledger, in whole cents. The server checks every minute that nothing has been created or lost. If the check fails, trading stops and `/api/health` reports it.
-- **Orders move prices.** Buying raises a price and selling lowers it: a $100,000 order moves it by about 0.2%. Splitting an order does not make it cheaper.
-- **Trading costs** a 0.2% gap between the buying and selling price, plus a 0.1% fee on each side. Fees return to the treasury.
-- A player can put at most $200,000 into one company.
+- **Orders move prices.** Buying raises a price and selling lowers it: an order worth 100 times the starting money moves it by about 0.2%. Splitting an order does not make it cheaper.
+- **Trading costs** a 0.2% gap between the buying and selling price, plus a 0.1% fee on each side. Fees return to the bank.
+- A player can put at most $200 into one company.
 - A price that moves 20% from the day's open halts trading in that company until the next day (UTC). Orders that would cross the limit are refused.
 - With real prices (`FINNHUB_API_KEY`), orders have no price effect, costs, limit or halt.
 

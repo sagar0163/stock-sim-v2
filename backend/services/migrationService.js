@@ -61,6 +61,7 @@ const migrate = async ({ dryRun = false } = {}) => {
   let result;
   await mongoose.connection.transaction(async (session) => {
     const old = await readOld(session);
+    await economy.ensureBank(session);
     await economy.fundMaker(session);
 
     const held = new Map();
@@ -74,7 +75,7 @@ const migrate = async ({ dryRun = false } = {}) => {
         kind: 'convert',
         userId: account._id,
         postings: [
-          { account: 'treasury', cents: -account.cash },
+          { account: 'bank', cents: -account.cash },
           { account: String(account._id), cents: account.cash }
         ]
       }, session);

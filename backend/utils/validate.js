@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { HttpError } = require('./errors');
-const { MAX_ORDER_QUANTITY } = require('../config/game');
+const { MAX_ORDER_QUANTITY, MIN_ORDER_QUANTITY } = require('../config/game');
+const { isShareAmount } = require('./shares');
 
 const fail = (message) => {
   throw new HttpError(400, message);
@@ -44,8 +45,8 @@ const symbol = (value) => {
 };
 
 const quantity = (value) => {
-  if (!Number.isInteger(value) || value < 1 || value > MAX_ORDER_QUANTITY) {
-    fail(`Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY.toLocaleString('en-US')}`);
+  if (!isShareAmount(value) || value < MIN_ORDER_QUANTITY || value > MAX_ORDER_QUANTITY) {
+    fail(`Quantity must be from ${MIN_ORDER_QUANTITY} to ${MAX_ORDER_QUANTITY.toLocaleString('en-US')} shares, to three decimals`);
   }
   return value;
 };

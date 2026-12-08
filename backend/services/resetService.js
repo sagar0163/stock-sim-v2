@@ -20,7 +20,7 @@ const nextResetAt = (user, now = Date.now()) => {
   return at > now ? new Date(at) : null;
 };
 
-// Sells everything to the market maker, returns the cash to the treasury and issues the
+// Sells everything to the market maker, returns the cash to the bank and issues the
 // starting money again
 const reset = (userId) => exclusive(() => mongoose.connection.transaction(async (session) => {
   economy.assertSound();
@@ -46,7 +46,7 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
   await ledger.post({
     kind: 'reset',
     userId: user._id,
-    postings: [{ account: String(user._id), cents: -returned }, { account: 'treasury', cents: returned }]
+    postings: [{ account: String(user._id), cents: -returned }, { account: 'bank', cents: returned }]
   }, session);
   await ledger.grant(user, toCents(STARTING_BALANCE), 'reset', session);
   user.resets += 1;

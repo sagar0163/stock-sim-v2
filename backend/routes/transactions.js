@@ -11,7 +11,7 @@ const validate = require('../utils/validate');
 router.get('/', auth, asyncHandler(async (req, res) => {
   const page = validate.integer(req.query.page, 'page', { min: 1, max: 100000, fallback: 1 });
   const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 500, fallback: 20 });
-  const type = validate.oneOf(req.query.type, 'type', ['buy', 'sell']);
+  const type = validate.oneOf(req.query.type, 'type', ['buy', 'sell', 'writeoff']);
   const symbol = req.query.symbol ? validate.symbol(req.query.symbol) : undefined;
   const from = validate.date(req.query.from, 'from');
   const to = validate.date(req.query.to, 'to');
@@ -43,13 +43,14 @@ router.get('/summary', auth, asyncHandler(async (req, res) => {
   const find = (type) => groups.find((g) => g._id === type) || { count: 0, total: 0, realized: 0, fees: 0 };
   const buys = find('buy');
   const sells = find('sell');
+  const writeoffs = find('writeoff');
 
   res.json({
     totalTransactions: buys.count + sells.count,
     totalBought: roundMoney(buys.total),
     totalSold: roundMoney(sells.total),
     netInvestment: roundMoney(buys.total - sells.total),
-    realizedPnl: roundMoney(sells.realized),
+    realizedPnl: roundMoney(sells.realized + writeoffs.realized),
     fees: roundMoney(buys.fees + sells.fees)
   });
 }));
