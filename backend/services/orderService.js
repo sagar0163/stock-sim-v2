@@ -26,14 +26,24 @@ const acceptable = (order) => (terms) => {
 const place = async (userId, { symbol, side, type, quantity, price }) => {
   const [stock, user, open] = await Promise.all([
     Stock.findOne({ symbol }, 'symbol name price').lean(),
-    User.findById(userId, 'portfolio').lean(),
+    User.findById(userId, 'portfolio cash').lean(),
     Order.countDocuments({ userId, status: 'open' })
   ]);
   if (!stock) throw new HttpError(404, 'Stock not found');
   if (open >= MAX_OPEN) throw new HttpError(400, `You can have at most ${MAX_OPEN} waiting orders`);
   if (type === 'stop' && side !== 'sell') throw new HttpError(400, 'A stop-loss order can only sell');
-  if (side === 'sell' && !(user.portfolio.find((p) => p.symbol === symbol)?.quantity >= quantity)) {
-    throw new HttpError(400, 'Insufficient shares');
+  if (side === 'sell') {
+    const held = user.portfolio.find((p) => p.symbol === symbol)?.quantity || 0;
+    if (!(held >= quantity)) throw new HttpError(400, 'Insufficient shares');
+    // Shares already promised to other waiting sell orders cannot be promised twice
+    const promised = (await Order.find({ userId, symbol, side: 'sell', status: 'open' }, 'quantity').lean())
+      .reduce((sum, o) => sum + o.quantity, 0);
+    if (promised + quantity > held + 1e-9) {
+      throw new HttpError(400, `Your other waiting orders already cover ${promised} of your ${held} shares`);
+    }
+  }
+  if (side === 'buy' && toCents(price) * quantity > user.cash) {
+    throw new HttpError(400, `You need $${((toCents(price) * quantity) / 100).toFixed(2)} to buy this at your limit, and you have $${(user.cash / 100).toFixed(2)}`);
   }
   if (type === 'stop' && price >= stock.price) {
     throw new HttpError(400, 'A stop-loss price must be below the present price');
