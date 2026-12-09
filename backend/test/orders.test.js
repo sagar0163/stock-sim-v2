@@ -51,12 +51,36 @@ describe('limit and stop-loss orders', () => {
 
   it('gives up on an order the player cannot pay for', async () => {
     const player = await t.register();
-    await place(player, { price: 150, quantity: 100 });
-    await t.setCash(player.id, 100);
+    await place(player, { price: 150, quantity: 0.5 });
+    await t.setCash(player.id, 1);
     await simulator.tick();
     const [done] = (await list(player)).closed;
     assert.equal(done.status, 'failed');
     assert.equal(done.reason, 'Insufficient funds');
+  });
+
+  it('refuses a buy the player cannot pay for, and says what it would cost', async () => {
+    const player = await t.register();
+    const result = await place(player, { price: 2000, quantity: 100 });
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /You need \$200000\.00/);
+  });
+
+  it('does not promise the same shares to two waiting sell orders', async () => {
+    const player = await t.register();
+    await t.order(player, 'buy', 'AAPL', 1);
+    assert.equal((await place(player, { side: 'sell', price: 9999, quantity: 0.6 })).status, 201);
+    const second = await place(player, { side: 'sell', price: 9999, quantity: 0.6 });
+    assert.equal(second.status, 400);
+    assert.match(second.body.message, /already cover/);
+    assert.equal((await place(player, { side: 'sell', price: 9999, quantity: 0.4 })).status, 201);
+  });
+
+  it('asks for a missing quantity by name', async () => {
+    const player = await t.register();
+    const result = await t.request('/api/portfolio/buy', { method: 'POST', token: player.token, body: { symbol: 'AAPL', amount: 20 } });
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /how many shares/);
   });
 
   it('can be cancelled by its owner only, and then does nothing', async () => {
