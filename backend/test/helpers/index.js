@@ -6,6 +6,7 @@ process.env.API_RATE_LIMIT = '100000';
 process.env.AUTO_NEWS = 'false';
 process.env.LIFECYCLE = 'false';
 process.env.GROWTH = 'false';
+process.env.BOTS = 'false';
 delete process.env.FINNHUB_API_KEY;
 delete process.env.CORS_ORIGINS;
 
