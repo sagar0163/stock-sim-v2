@@ -1,6 +1,6 @@
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
-const { STARTING_BALANCE } = require('../config/game');
+const { putIn } = require('./rechargeService');
 const { loadPrices, totalValue } = require('./valuationService');
 
 const ACHIEVEMENTS = [
@@ -16,18 +16,19 @@ const ACHIEVEMENTS = [
 // Returns every achievement with progress, saving any newly earned ones
 const getAchievements = async (userId) => {
   const [user, trades, winningSales, prices] = await Promise.all([
-    User.findById(userId, 'cash portfolio achievements').lean(),
+    User.findById(userId, 'cash portfolio achievements lastResetAt').lean(),
     Transaction.countDocuments({ userId }),
     Transaction.countDocuments({ userId, type: 'sell', realizedPnl: { $gt: 0 } }),
     loadPrices()
   ]);
 
+  const invested = await putIn(user);
   const stats = {
     trades,
     winningSales,
     holdings: user.portfolio.length,
     sectors: new Set(user.portfolio.map((p) => prices.get(p.symbol)?.sector).filter(Boolean)).size,
-    gainPercent: ((totalValue(user, prices) - STARTING_BALANCE) / STARTING_BALANCE) * 100
+    gainPercent: ((totalValue(user, prices) - invested) / invested) * 100
   };
   const earned = new Map((user.achievements || []).map((a) => [a.id, a.earnedAt]));
 
