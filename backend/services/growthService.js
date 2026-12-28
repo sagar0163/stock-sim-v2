@@ -29,7 +29,7 @@ const setRate = (ratePercent, source) => exclusive(async () => {
   return GrowthState.findOneAndUpdate(
     { _id: 'state' },
     { $set: { ratePercent, source, setAt: new Date(), lastIssuedDay } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   ).lean();
 });
 

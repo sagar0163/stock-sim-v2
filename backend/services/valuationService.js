@@ -61,7 +61,7 @@ const todaysBaseline = async (userId, value) => {
   const snapshot = await Snapshot.findOneAndUpdate(
     { userId, date: dayKey() },
     { $setOnInsert: { value } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   ).lean();
   return snapshot.value;
 };

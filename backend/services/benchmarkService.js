@@ -14,7 +14,7 @@ const startOf = async (userId, value) => {
   return Benchmark.findOneAndUpdate(
     { userId },
     { $setOnInsert: { since: new Date(), value, prices: await currentPrices() } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   ).lean();
 };
 

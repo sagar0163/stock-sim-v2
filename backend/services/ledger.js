@@ -37,7 +37,7 @@ const post = async ({ kind, postings, userId, requestId }, session) => {
     if (!OWN_ACCOUNTS.has(account)) continue;
     if (cents) {
       const updated = await Account.findOneAndUpdate(
-        { _id: account }, { $inc: { cents } }, { upsert: true, new: true, session }
+        { _id: account }, { $inc: { cents } }, { upsert: true, returnDocument: 'after', session }
       );
       if (account === 'bank' && updated.cents < 0) {
         throw new HttpError(503, 'The bank has no money left for this right now');
@@ -50,7 +50,7 @@ const post = async ({ kind, postings, userId, requestId }, session) => {
       await Stock.updateOne(
         { symbol },
         [{ $set: { [field]: { $round: [{ $add: [`$${field}`, change] }, 3] } } }],
-        { session }
+        { session, updatePipeline: true }
       );
     }
   }
