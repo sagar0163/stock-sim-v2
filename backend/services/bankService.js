@@ -117,6 +117,38 @@ const fail = (id) => exclusive(() => mongoose.connection.transaction(async (sess
   if (stock) await lifecycle.fail(stock, session);
 }));
 
+// The central bank lends a bank that is short of cash what it needs to pay its savers
+const cover = async (id, cents, session) => {
+  const short = cents - await cashOf(id, session);
+  if (short <= 0) return;
+  await ledger.post({
+    kind: 'loan',
+    postings: [{ account: 'bank', cents: -short }, { account: accountOf(id), cents: short }]
+  }, session);
+  await Bank.updateOne({ _id: id }, { $inc: { owed: short }, $set: { owedDay: pricing.dayKey() } }, { session });
+};
+
+// Once a day a bank in debt to the central bank is charged the lending rate, and pays back
+// what it can spare above the reserve behind its savings
+const settle = (today = pricing.dayKey()) => exclusive(() => mongoose.connection.transaction(async (session) => {
+  const { rate } = await policy.current();
+  for (const bank of await Bank.find({ failedAt: null, owed: { $gt: 0 }, owedDay: { $ne: today } }).session(session)) {
+    bank.owed += Math.ceil((bank.owed * (rate + CENTRAL_BANK.lendingMargin)) / 36500);
+    bank.owedDay = today;
+    const saved = (await savers(bank._id, session)).reduce((sum, u) => sum + savedIn(u, bank._id), 0);
+    const spare = await cashOf(bank._id, session) - Math.ceil((saved * CENTRAL_BANK.reservePercent) / 100);
+    const paid = Math.max(0, Math.min(bank.owed, spare));
+    if (paid) {
+      await ledger.post({
+        kind: 'repay',
+        postings: [{ account: accountOf(bank._id), cents: -paid }, { account: 'bank', cents: paid }]
+      }, session);
+      bank.owed -= paid;
+    }
+    await bank.save({ session });
+  }
+}));
+
 // What each bank offers at the present policy rate
 const offers = async () => {
   const [banks, accounts, { rate }] = await Promise.all([
@@ -137,4 +169,4 @@ const offers = async () => {
   }));
 };
 
-module.exports = { open, offers, accountOf, lose, fail };
+module.exports = { open, offers, accountOf, lose, fail, cover, settle };

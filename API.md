@@ -292,7 +292,7 @@ Response: [{ id, name, symbol, style, depositRate, loanRate, lendsUpToPercent, c
 GET /api/bank
 Response: { banks, loanLimits: { min, max, warnAtPercent, sellToPercent } }
 ```
-The policy rate moves by 0.25 only when a rates story ends. A bank's rates are its margins around it. Rates are percent a year.
+The policy rate moves by 0.25 only when a rates story ends. A bank short of cash to pay savers borrows from the central bank at the lending rate, and repays when it can. A bank's rates are its margins around it. Rates are percent a year.
 
 #### Saving and borrowing (signed in)
 ```

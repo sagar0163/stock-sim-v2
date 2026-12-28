@@ -92,3 +92,35 @@ describe('bank failures', () => {
     await t.assertBalanced();
   });
 });
+
+describe('the central bank as lender', () => {
+  before(() => t.start('lender'));
+  after(() => t.stop());
+  beforeEach(async () => {
+    await t.resetData();
+    await banks.open();
+  });
+
+  const owed = async () => (await Bank.findById('harbour').lean()).owed;
+
+  it('lends a short bank what its savers ask for, and is repaid with interest', async () => {
+    const player = await t.register();
+    await call(player, 'deposit', { bank: 'harbour', amount: 1000 });
+    // The bank has lent nearly everything away
+    const { cents } = await t.Account.findById('lender:harbour').lean();
+    await t.Account.updateOne({ _id: 'lender:harbour' }, { $inc: { cents: -(cents - 40000) } });
+    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: cents - 40000 } });
+
+    assert.equal((await call(player, 'withdraw', { bank: 'harbour', amount: 1000 })).status, 200);
+    assert.equal(await owed(), 60000);
+    await t.assertBalanced();
+
+    await t.Account.updateOne({ _id: 'lender:harbour' }, { $inc: { cents: 100000 } });
+    await t.Account.updateOne({ _id: 'bank' }, { $inc: { cents: -100000 } });
+    await banks.settle(new Date(Date.now() + STORIES.beatMs).toISOString().slice(0, 10));
+    assert.equal(await owed(), 0);
+    // 60,000 cents at 7% for a day is 12 cents of interest
+    assert.equal((await t.Account.findById('lender:harbour').lean()).cents, 100000 - 60012);
+    await t.assertBalanced();
+  });
+});

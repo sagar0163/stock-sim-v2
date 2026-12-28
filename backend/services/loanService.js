@@ -68,6 +68,7 @@ const deposit = (userId, bankId, cents) => change(userId, async (user, session) 
 const withdraw = (userId, bankId, cents) => change(userId, async (user, session) => {
   const held = savedWith(user, bankId);
   if (!held || held.cents < cents) throw new HttpError(400, 'You do not have that much saved there');
+  await banks.cover(bankId, cents, session);
   await move(user, bankId, -cents, 'withdraw', session);
   held.cents -= cents;
   held.settled = Math.min(held.settled, held.cents);
@@ -260,6 +261,7 @@ const checkMargin = async (userId, now = new Date()) => {
 
 // Called for every tick of the market
 const maybeRun = async () => {
+  await banks.settle().catch((error) => console.error('Error settling the banks:', error.message));
   const users = await User.find(
     { $or: [{ 'loan.bank': { $exists: true } }, { 'savings.0': { $exists: true } }] },
     'loan.bank loan.day savings.day'
