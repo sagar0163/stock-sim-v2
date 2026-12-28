@@ -281,6 +281,32 @@ GET /api/market/stats
 Response: { totalStocks, marketChange, sectors }
 ```
 
+### Banks
+
+#### Central bank and commercial banks
+```
+GET /api/market/central-bank
+Response: { policyRate, lendingRate, reservePercent, step, minRate, maxRate, history }
+GET /api/market/banks
+Response: [{ id, name, symbol, style, depositRate, loanRate, lendsUpToPercent, cash }]
+GET /api/bank
+Response: { banks, loanLimits: { min, max, warnAtPercent, sellToPercent } }
+```
+The policy rate moves by 0.25 only when a rates story ends. A bank's rates are its margins around it. Rates are percent a year.
+
+#### Saving and borrowing (signed in)
+```
+GET  /api/bank/me
+Response: { cash, savings: [{ bank, amount }], loan: null | { bank, symbol, quantity, debt, pledgedValue, usedPercent, warnedAt } }
+POST /api/bank/deposit    Body: { bank, amount }
+POST /api/bank/withdraw   Body: { bank, amount }
+POST /api/bank/borrow     Body: { bank, symbol, quantity, amount }
+POST /api/bank/repay      Body: { amount }
+```
+Each answers with the same shape as `/me`. Amounts are dollars with up to two decimals. One loan at a time; the pledged shares cannot be sold until it is repaid. The first day's interest is charged when borrowing; savings earn after a full day. Above 70% of the pledged value the player is warned, and after an hour shares are sold to bring the loan back to 50%.
+
+If a bank fails, the central bank protects savings up to a limit, the rest is shared from what is left, loans move to another bank and the bank's shares are written off.
+
 ### Recharge
 ```
 GET /api/recharge
