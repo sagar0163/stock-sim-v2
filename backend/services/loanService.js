@@ -38,7 +38,7 @@ const change = (userId, work) => exclusive(async () => {
 });
 
 const findBank = async (id, session) => {
-  const bank = await Bank.findById(id).session(session).lean();
+  const bank = await Bank.findOne({ _id: id, failedAt: null }).session(session).lean();
   if (!bank) throw new HttpError(404, 'Bank not found');
   return bank;
 };

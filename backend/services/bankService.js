@@ -6,9 +6,11 @@ const Bank = require('../models/Bank');
 const Stock = require('../models/Stock');
 const ledger = require('./ledger');
 const economy = require('./economyService');
+const lifecycle = require('./lifecycleService');
+const User = require('../models/User');
 const policy = require('./policyService');
 const pricing = require('./pricing');
-const { COMMERCIAL_BANKS } = require('../config/game');
+const { COMMERCIAL_BANKS, BANKING, CENTRAL_BANK } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { toCents, fromCents } = require('../utils/money');
 
@@ -18,9 +20,12 @@ const accountOf = (id) => `lender:${id}`;
 // Safe to call at any time.
 const open = () => exclusive(async () => {
   if (!(await Account.exists({ _id: 'bank' }))) return 0;
-  const have = new Set((await Bank.find({}, '_id').lean()).map((b) => b._id));
+  const all = await Bank.find({}, '_id failedAt').lean();
+  const have = new Set(all.map((b) => b._id));
+  let trading = all.filter((b) => !b.failedAt).length;
   let opened = 0;
-  for (const { capital, price, ...bank } of COMMERCIAL_BANKS.filter((b) => !have.has(b._id))) {
+  for (const { capital, price, reserve, ...bank } of COMMERCIAL_BANKS.filter((b) => !have.has(b._id))) {
+    if (reserve && trading >= COMMERCIAL_BANKS.fewest) continue;
     // A company already using the symbol keeps it
     if (await Stock.exists({ symbol: bank.symbol })) continue;
     const vault = (await Account.findById('bank').lean()).cents;
@@ -40,14 +45,82 @@ const open = () => exclusive(async () => {
       await Bank.create([bank], { session });
     });
     opened++;
+    trading++;
   }
   return opened;
 });
 
+const cashOf = async (id, session) => (await Account.findById(accountOf(id)).session(session).lean())?.cents || 0;
+
+// What players have saved with a bank, one entry each
+const savers = (id, session) => User.find({ 'savings.bank': id }).session(session);
+const savedIn = (user, id) => user.savings.find((s) => s.bank === id).cents;
+
+// Money lost to bad loans leaves the bank for the vault, as money does that is written off
+const writeOff = (id, cents, session) => ledger.post({
+  kind: 'loss',
+  postings: [{ account: accountOf(id), cents: -cents }, { account: 'bank', cents }]
+}, session);
+
+// A bad year: the bank loses some of its own money, but keeps the reserve behind savings
+const lose = (id) => exclusive(() => mongoose.connection.transaction(async (session) => {
+  const cash = await cashOf(id, session);
+  const saved = (await savers(id, session)).reduce((sum, u) => sum + savedIn(u, id), 0);
+  const keep = Math.ceil((saved * CENTRAL_BANK.reservePercent) / 100);
+  const lost = Math.min(Math.floor(cash * 0.3), Math.max(0, cash - keep));
+  if (lost) await writeOff(id, lost, session);
+}));
+
+// The bank fails. The central bank pays savings up to its limit; what is left in the bank
+// is shared over the rest; loans pass to another bank; and its shares are written off.
+const fail = (id) => exclusive(() => mongoose.connection.transaction(async (session) => {
+  const bank = await Bank.findById(id).session(session);
+  if (!bank || bank.failedAt) return;
+  const cash = await cashOf(id, session);
+  if (cash) await writeOff(id, cash - Math.floor(cash * BANKING.recovery), session);
+
+  const users = await savers(id, session);
+  const limit = toCents(BANKING.protected);
+  const over = users.reduce((sum, u) => sum + Math.max(0, savedIn(u, id) - limit), 0);
+  const left = await cashOf(id, session);
+  for (const user of users) {
+    const saved = savedIn(user, id);
+    const vault = (await Account.findById('bank').session(session).lean())?.cents || 0;
+    const guaranteed = Math.min(saved, limit, vault);
+    if (guaranteed) await ledger.grant(user, guaranteed, 'protect', session);
+    const share = over ? Math.floor((Math.max(0, saved - limit) * Math.min(over, left)) / over) : 0;
+    if (share) {
+      user.cash += share;
+      await ledger.post({
+        kind: 'withdraw', userId: user._id,
+        postings: [{ account: accountOf(id), cents: -share }, { account: String(user._id), cents: share }]
+      }, session);
+    }
+    user.savings = user.savings.filter((s) => s.bank !== id);
+    await user.save({ session });
+  }
+  const spare = await cashOf(id, session);
+  if (spare) await writeOff(id, spare, session);
+
+  // Loans carry on, on the same terms, with another bank
+  const others = await Bank.find({ _id: { $ne: id }, failedAt: null }).sort({ _id: 1 }).session(session).lean();
+  for (const user of await User.find({ 'loan.bank': id }).session(session)) {
+    const taker = others.find((o) => o.symbol !== user.loan.symbol) || others[0];
+    if (!taker) break;
+    user.loan.bank = taker._id;
+    await user.save({ session });
+  }
+
+  bank.failedAt = new Date();
+  await bank.save({ session });
+  const stock = await Stock.findOne({ symbol: bank.symbol }).session(session).lean();
+  if (stock) await lifecycle.fail(stock, session);
+}));
+
 // What each bank offers at the present policy rate
 const offers = async () => {
   const [banks, accounts, { rate }] = await Promise.all([
-    Bank.find().sort({ name: 1 }).lean(),
+    Bank.find({ failedAt: null }).sort({ name: 1 }).lean(),
     Account.find({ _id: /^lender:/ }).lean(),
     policy.current()
   ]);
@@ -64,4 +137,4 @@ const offers = async () => {
   }));
 };
 
-module.exports = { open, offers, accountOf };
+module.exports = { open, offers, accountOf, lose, fail };

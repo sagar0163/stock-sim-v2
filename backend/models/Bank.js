@@ -12,7 +12,8 @@ const bankSchema = new mongoose.Schema({
   loanMargin: { type: Number, required: true },
   // The most it lends, as a share of the value of the shares pledged
   lendsUpTo: { type: Number, required: true },
-  openedAt: { type: Date, default: Date.now }
+  openedAt: { type: Date, default: Date.now },
+  failedAt: Date
 }, { versionKey: false });
 
 module.exports = mongoose.model('Bank', bankSchema);

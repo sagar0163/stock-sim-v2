@@ -5,7 +5,10 @@ const mongoose = require('mongoose');
 const storySchema = new mongoose.Schema({
   template: { type: String, required: true },
   // What each sector stands to gain (or lose) if the story comes true, as a multiple of its size
-  targets: [{ _id: false, sector: String, weight: Number }],
+  targets: [{ _id: false, sector: String, symbol: String, weight: Number }],
+  // Set for a story about one bank
+  bank: String,
+  name: String,
   outcome: { type: String, required: true },
   signal: { type: String, enum: ['strong', 'weak'], required: true },
   // How many beats have been published
