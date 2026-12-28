@@ -12,20 +12,43 @@ const outcomes = (texts) => [
   { name: 'reversed', chance: 0.15, value: -0.5, strong: 0.1, text: texts.reversed }
 ];
 
+// Rates stories end in a decision that moves the policy rate: `leads` is the way the talk
+// points, and each ending's `rate` is what the committee then does.
+const decisions = (leads, texts) => outcomes(texts).map((o) => ({
+  ...o, rate: { confirmed: leads, partly: leads, fizzled: 0, reversed: -leads }[o.name]
+}));
+
 module.exports = [
   {
     key: 'rates-up',
-    size: 6,
+    leads: 1,
+    size: 5,
     targets: { 'Real Estate': -1, Utilities: -0.5, Finance: 0.6 },
     hint: ['Prices in shops are climbing faster', 'Some economists expect borrowing to be made dearer soon.'],
     strong: ['Rate setters sound worried', 'Two members of the rate committee say they cannot wait much longer.'],
     weak: ['Rate setters in no hurry', 'The committee says it wants to see more figures first.'],
     noise: ['Builders say business is normal', 'A trade group reports no change in orders this week.'],
-    outcomes: outcomes({
-      confirmed: ['Borrowing costs raised sharply', 'Builders and heavy borrowers will feel it. Lenders earn more on loans.'],
-      partly: ['Borrowing costs raised a little', 'The rise is smaller than some had feared.'],
-      fizzled: ['Borrowing costs left alone', 'Rising prices have eased, and nothing changes.'],
-      reversed: ['Surprise cut in borrowing costs', 'The committee moved the other way, to support growth.']
+    outcomes: decisions(1, {
+      confirmed: ['Policy rate raised, with more to come', 'The central bank raised its rate and warned that it may rise again. Builders and heavy borrowers will feel it.'],
+      partly: ['Policy rate raised a little', 'The central bank raised its rate and said it may now wait.'],
+      fizzled: ['Policy rate left alone', 'Rising prices have eased, and the central bank changes nothing.'],
+      reversed: ['Surprise cut in the policy rate', 'The central bank moved the other way, to support growth.']
+    })
+  },
+  {
+    key: 'rates-down',
+    leads: -1,
+    size: 5,
+    targets: { 'Real Estate': 1, Utilities: 0.5, Finance: -0.6 },
+    hint: ['Factories report fewer orders', 'Some economists expect borrowing to be made cheaper soon.'],
+    strong: ['Rate setters worry about jobs', 'Several members of the rate committee say the economy needs help.'],
+    weak: ['Rate setters still watching prices', 'The committee says it is too early to relax.'],
+    noise: ['A large factory opens', 'Planned years ago, it says little about this season.'],
+    outcomes: decisions(-1, {
+      confirmed: ['Policy rate cut, with more to come', 'The central bank cut its rate and signalled further help. Builders and borrowers gain.'],
+      partly: ['Policy rate cut a little', 'The central bank cut its rate and said it may now wait.'],
+      fizzled: ['Policy rate left alone', 'Orders have recovered, and the central bank changes nothing.'],
+      reversed: ['Surprise rise in the policy rate', 'The central bank moved the other way, to hold down prices.']
     })
   },
   {

@@ -7,8 +7,9 @@
 const Story = require('../models/Story');
 const Stock = require('../models/Stock');
 const TEMPLATES = require('./storyTemplates');
+const policy = require('./policyService');
 const pricing = require('./pricing');
-const { STORIES } = require('../config/game');
+const { STORIES, CENTRAL_BANK } = require('../config/game');
 
 const BEATS = ['hint', 'report', 'noise', 'ending'];
 const template = (key) => TEMPLATES.find((t) => t.key === key);
@@ -53,13 +54,16 @@ const pickOne = (list, random) => list[Math.floor(random() * list.length)];
 
 // A new story over sectors that have companies and no story of their own, or null
 const create = async (random = Math.random) => {
-  const [listed, running] = await Promise.all([
+  const [listed, running, { rate }] = await Promise.all([
     Stock.distinct('sector'),
-    Story.find({ done: false }, 'template targets').lean()
+    Story.find({ done: false }, 'template targets').lean(),
+    policy.current()
   ]);
   const busy = new Set(running.flatMap((s) => s.targets.map((t) => t.sector)));
   const told = new Set(running.map((s) => s.template));
-  const choices = TEMPLATES.filter((t) => !told.has(t.key)
+  // No talk of a rise when the rate is as high as it goes, nor of a cut at its lowest
+  const possible = (t) => !(t.leads > 0 && rate >= CENTRAL_BANK.maxRate) && !(t.leads < 0 && rate <= CENTRAL_BANK.minRate);
+  const choices = TEMPLATES.filter((t) => !told.has(t.key) && possible(t)
     && Object.keys(t.targets).some((s) => listed.includes(s))
     && Object.keys(t.targets).every((s) => !busy.has(s)));
   if (!choices.length) return null;
@@ -91,6 +95,11 @@ const advance = async (publish, now = new Date()) => {
     if (!claimed.modifiedCount) continue;
     const [title, description] = wording(story, step);
     const moves = movesAt(story, step);
+    // A rates story ends with the committee's decision
+    if (step >= BEATS.length) {
+      const direction = template(story.template).outcomes.find((o) => o.name === story.outcome).rate;
+      if (direction) await policy.step(direction);
+    }
     await publish({ title, description, moves });
   }
 };
