@@ -43,7 +43,7 @@ const baselineFor = (snapshots, userId, fromKey) => {
 const recordSnapshots = async () => {
   const date = dayKey();
   const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
-  const users = (await User.find({}, 'cash portfolio').lean()).filter((u) => !have.has(String(u._id)));
+  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio').lean()).filter((u) => !have.has(String(u._id)));
   if (!users.length) return 0;
 
   const prices = await loadPrices();
@@ -70,7 +70,7 @@ const computeStandings = async () => {
   await recordSnapshots();
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({}, 'username cash portfolio resets createdAt lastResetAt').lean(),
+    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio resets createdAt lastResetAt').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);

@@ -228,7 +228,7 @@ costs are fractions (0.002 = 0.2%), and zero with real prices
 #### Economy
 ```
 GET /api/market/economy
-Response: { totalSupply, growthPercent, moneyInCirculation, heldByBank, heldByPlayers, heldByMarketMaker, feesCollected, players }
+Response: { totalSupply, growthPercent, moneyInCirculation, heldByBank, heldByPlayers, heldByMarketMaker, feesCollected, players, heldByBots, bots }
 totalSupply: all the money there is, set once; the bank holds what players and the market maker do not
 ```
 

@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['player', 'admin'],
+    enum: ['player', 'admin', 'bot'],
     default: 'player'
   },
   // Whole cents. Only changes together with a ledger entry.

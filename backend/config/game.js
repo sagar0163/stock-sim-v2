@@ -62,6 +62,21 @@ const RECHARGE = {
   pendingMs: 30 * 60 * 1000
 };
 
+// Bots that trade in a simulated market. count x maxHolding x impactPerDollar must stay below
+// the cost of buying and selling straight back (spread plus both fees), or the bots could be
+// milked by trading against what they hold.
+const BOTS = {
+  count: 12,
+  cash: scaled(100000),
+  maxHolding: scaled(10000),
+  minTrade: scaled(1000),
+  maxTrade: scaled(4000),
+  // Chance that one bot trades on a tick
+  actChance: 0.2,
+  // The vault is not used to fund bots once it is this low
+  vaultKeeps: scaled(20000000)
+};
+
 const MARKET = {
   // Companies list and fail over the days. Odds are per company per day, and run once a day.
   lifecycle: {
@@ -118,6 +133,7 @@ module.exports = {
   MARKET,
   GROWTH,
   RECHARGE,
+  BOTS,
   SECTORS,
   normalizeSector
 };
