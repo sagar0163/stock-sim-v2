@@ -45,6 +45,7 @@ const symbol = (value) => {
 };
 
 const quantity = (value) => {
+  if (value === undefined || value === null || value === '') fail('Enter how many shares (quantity)');
   if (!isShareAmount(value) || value < MIN_ORDER_QUANTITY || value > MAX_ORDER_QUANTITY) {
     fail(`Quantity must be from ${MIN_ORDER_QUANTITY} to ${MAX_ORDER_QUANTITY.toLocaleString('en-US')} shares, to three decimals`);
   }

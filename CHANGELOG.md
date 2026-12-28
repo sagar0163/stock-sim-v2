@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 **Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.
 
 ### Added
+- Waiting orders are checked when placed: a limit buy needs the cash for its full cost at the limit, and shares already promised to other waiting sell orders cannot be promised again. A missing `quantity` is named in the error.
 - A closed economy: a central bank holds all the money in a fixed supply, a treasury issues shares, a market maker is the other side of every trade, and every movement is recorded in a double-entry ledger.
 - Orders move prices. Order forms and held buttons show what you will pay or receive, the fee and the price afterwards.
 - A "Where the money is" summary on the leaderboard, and `GET /api/market/economy`.
