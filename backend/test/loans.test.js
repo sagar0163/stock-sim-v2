@@ -111,6 +111,22 @@ describe('saving and borrowing', () => {
     await t.assertBalanced();
   });
 
+  it('collects an unsecured debt from savings too, and stops new buying until then', async () => {
+    const player = await borrower(4000);
+    await call(player, 'deposit', { bank: 'harbour', amount: 80000 });
+    await t.setCash(player.id, 100);
+    // The pledged company is gone
+    await t.User.updateOne({ _id: player.id }, { portfolio: [] });
+    await t.Stock.updateOne({ symbol: 'AAPL' }, { $inc: { issued: -100 } });
+    const buy = await t.order(player, 'buy', 'MSFT', 1);
+    assert.equal(buy.status, 400);
+    assert.match(buy.body.message, /Repay your loan/);
+    assert.equal(await loans.checkMargin(player.id), 'collected');
+    const after = await user(player);
+    assert.equal(after.loan, undefined);
+    assert.ok(after.savings[0].cents < 8000000);
+  });
+
   it('forgives the debt and returns savings when a player starts again', async () => {
     const player = await borrower(4900);
     await call(player, 'deposit', { bank: 'harbour', amount: 10 });

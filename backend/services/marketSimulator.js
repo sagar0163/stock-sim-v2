@@ -156,7 +156,7 @@ class MarketSimulator {
     await lifecycle.maybeRun();
     await growth.maybeRun();
     await bots.maybeRun();
-    await stories.maybeRun((news) => this.publishStory(news));
+    await stories.maybeRun((news) => this.publishStory(news)).catch((error) => console.error('Error telling a story:', error));
     await loans.maybeRun();
     await orders.run();
 
@@ -222,7 +222,9 @@ class MarketSimulator {
             const own = percents.has(stock.symbol);
             const wanted = mid * (1 + percents.get(own ? stock.symbol : stock.sector) / 100);
             const moved = own ? wanted : Math.max(lower, Math.min(upper, wanted));
-            return priceUpdate(stock, Math.max(0.01, moved), own ? pricing.priceOf(Math.max(0.01, moved)) : dayOpen, date);
+            const price = Math.max(0.01, moved);
+            const beyond = own && (price >= upper || price <= lower);
+            return priceUpdate(stock, price, beyond ? pricing.priceOf(price) : dayOpen, date);
           });
         if (updates.length) await Stock.bulkWrite(updates);
       }

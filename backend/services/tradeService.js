@@ -28,6 +28,11 @@ const review = (user, stock, side, quantity, forced = false) => {
     throw new HttpError(400, `${pledged} of your ${stock.symbol} shares are pledged to your loan. Repay it to sell them.`);
   }
 
+  // A debt with nothing left behind it is paid before anything new is bought
+  if (side === 'buy' && user.loan?.bank && !user.portfolio.some((p) => p.symbol === user.loan.symbol)) {
+    throw new HttpError(400, 'Repay your loan before buying more: the shares behind it are gone');
+  }
+
   const terms = pricing.quote(stock, side, quantity);
   if (terms.gross < 1) throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
   if (side === 'buy') {
