@@ -6,6 +6,8 @@ const { thousandths } = require('../utils/shares');
 
 // Accounts kept in the Account collection; a player's account is on the user document
 const OWN_ACCOUNTS = new Set(['bank', 'supply', 'treasury', 'maker']);
+// Commercial banks' accounts are the game's own too, and like the vault can never go negative
+const isLender = (account) => account.startsWith('lender:');
 
 const assertBalanced = (postings) => {
   const totals = new Map();
@@ -34,11 +36,14 @@ const post = async ({ kind, postings, userId, requestId }, session) => {
   assertBalanced(moved);
 
   for (const { account, cents, symbol, shares } of moved) {
-    if (!OWN_ACCOUNTS.has(account)) continue;
+    if (!OWN_ACCOUNTS.has(account) && !isLender(account)) continue;
     if (cents) {
       const updated = await Account.findOneAndUpdate(
         { _id: account }, { $inc: { cents } }, { upsert: true, returnDocument: 'after', session }
       );
+      if (isLender(account) && updated.cents < 0) {
+        throw new HttpError(503, 'That bank does not have the money for this right now');
+      }
       if (account === 'bank' && updated.cents < 0) {
         throw new HttpError(503, 'The bank has no money left for this right now');
       }

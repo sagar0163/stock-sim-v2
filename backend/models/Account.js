@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 // its size is all the money there is. 'bank' is the central bank's vault and can never be
 // negative. 'treasury' only issues shares. Shares held by these accounts are recorded on each Stock.
 const accountSchema = new mongoose.Schema({
-  _id: { type: String, enum: ['treasury', 'maker', 'bank', 'supply'] },
+  _id: { type: String, match: /^(treasury|maker|bank|supply|lender:[a-z]+)$/ },
   cents: { type: Number, default: 0 },
   // Fees the bank has taken back, in cents
   fees: { type: Number, default: 0 }

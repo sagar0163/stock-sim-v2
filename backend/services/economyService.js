@@ -120,6 +120,7 @@ const findProblems = async () => {
   if (maker && maker.cents < 0) problems.push('the market maker has negative cash');
   const bank = accounts.find((a) => a._id === 'bank');
   if (bank && bank.cents < 0) problems.push('the bank has negative cash');
+  for (const a of accounts.filter((x) => x._id.startsWith('lender:') && x.cents < 0)) problems.push(`${a._id} has negative cash`);
   if (accounts.find((a) => a._id === 'treasury')?.cents) problems.push('the share treasury holds cash');
 
   const holdings = new Map(held.map((h) => [h._id, h]));
