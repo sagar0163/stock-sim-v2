@@ -148,10 +148,11 @@ const assertSound = () => {
 };
 
 const summary = async () => {
-  const [players, accounts, growth] = await Promise.all([
-    sum(User, [{ $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }]),
+  const [players, accounts, growth, bots] = await Promise.all([
+    sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }]),
     Account.find().lean(),
-    GrowthState.findById('state').lean()
+    GrowthState.findById('state').lean(),
+    sum(User, [{ $match: { role: 'bot' } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }])
   ]);
   const account = (id) => accounts.find((a) => a._id === id) || { cents: 0, fees: 0 };
   return {
@@ -162,7 +163,9 @@ const summary = async () => {
     heldByPlayers: fromCents(players.cash || 0),
     heldByMarketMaker: fromCents(account('maker').cents),
     feesCollected: fromCents(account('bank').fees),
-    players: players.count || 0
+    players: players.count || 0,
+    heldByBots: fromCents(bots.cash || 0),
+    bots: bots.count || 0
   };
 };
 

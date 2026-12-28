@@ -353,6 +353,7 @@
             <h3>Where the money is</h3>
             <dl>
               <div><dt>Held by players</dt><dd>{{ money(economy.heldByPlayers) }}</dd></div>
+              <div v-if="economy.bots"><dt>Held by {{ economy.bots }} bot traders</dt><dd>{{ money(economy.heldByBots) }}</dd></div>
               <div><dt>Held by the bank</dt><dd>{{ money(economy.heldByBank) }}</dd></div>
               <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>

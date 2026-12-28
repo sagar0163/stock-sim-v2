@@ -3,6 +3,9 @@ services:
     image: mongo:6
     # A single-node replica set: trades need MongoDB transactions
     command: ["--replSet", "rs0", "--bind_ip_all"]
+    # MongoDB stops with "Too many open files" on the low default of some hosts
+    ulimits:
+      nofile: 64000
     healthcheck:
       # Starts the replica set on first run, then waits until it accepts writes
       test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }) } if (!db.hello().isWritablePrimary) quit(1)"]

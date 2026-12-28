@@ -17,7 +17,7 @@ router.get('/', auth, asyncHandler(async (req, res) => {
 
 // Changes are single atomic updates, so they cannot collide with a trade on the same account
 const changeWatchlist = (filter, update, conflictMessage) => async (userId) => {
-  const user = await User.findOneAndUpdate({ _id: userId, ...filter }, update, { new: true, projection: 'watchlist' });
+  const user = await User.findOneAndUpdate({ _id: userId, ...filter }, update, { returnDocument: 'after', projection: 'watchlist' });
   if (!user) {
     throw new HttpError(400, conflictMessage);
   }

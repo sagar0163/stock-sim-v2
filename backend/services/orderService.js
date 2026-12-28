@@ -55,7 +55,7 @@ const cancel = async (userId, id) => {
   const order = await Order.findOneAndUpdate(
     { _id: id, userId, status: 'open' },
     { status: 'cancelled', closedAt: new Date() },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
   if (!order) throw new HttpError(404, 'No waiting order with that id');
   return order;

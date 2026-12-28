@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['player', 'admin'],
+    enum: ['player', 'admin', 'bot'],
     default: 'player'
   },
   // Whole cents. Only changes together with a ledger entry.
@@ -61,10 +61,9 @@ const userSchema = new mongoose.Schema({
 }, { optimisticConcurrency: true });
 
 // Hash password before saving
-userSchema.pre('save', async function(next) {
-  if (!this.isModified('password')) return next();
+userSchema.pre('save', async function() {
+  if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 10);
-  next();
 });
 
 // Compare password method
