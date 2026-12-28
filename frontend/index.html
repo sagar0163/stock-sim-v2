@@ -367,7 +367,7 @@
         <!-- News -->
         <section v-if="view === 'news'">
           <h2>Market news</h2>
-          <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game. They move the prices of the <term name="sector">sectors</term> they mention.</p>
+          <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game, and they move prices. Bigger stories come in parts over a few days: a hint, a report, then how it ended. Not every hint comes true.</p>
           <article v-for="n in news" :key="n._id" class="card news">
             <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
             <p>{{ n.description }}</p>

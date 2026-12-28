@@ -77,6 +77,13 @@ const BOTS = {
   vaultKeeps: scaled(20000000)
 };
 
+// News stories told in four parts (see services/storyService.js)
+const STORIES = {
+  atOnce: 3,
+  // Time between the parts of a story: a day, or STORY_BEAT_MS to try it out faster
+  beatMs: Number(process.env.STORY_BEAT_MS) || 24 * 60 * 60 * 1000
+};
+
 const MARKET = {
   // Companies list and fail over the days. Odds are per company per day, and run once a day.
   lifecycle: {
@@ -131,6 +138,7 @@ module.exports = {
   MIN_ORDER_QUANTITY,
   ECONOMY,
   MARKET,
+  STORIES,
   GROWTH,
   RECHARGE,
   BOTS,

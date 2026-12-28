@@ -2,6 +2,7 @@ const Stock = require('../models/Stock');
 const MarketEvent = require('../models/MarketEvent');
 const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
+const stories = require('./storyService');
 const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
@@ -154,6 +155,7 @@ class MarketSimulator {
     await lifecycle.maybeRun();
     await growth.maybeRun();
     await bots.maybeRun();
+    await stories.maybeRun((news) => this.publishStory(news));
     await orders.run();
 
     await this.broadcast();
@@ -178,17 +180,33 @@ class MarketSimulator {
   }
 
   // Saves a market event and, in simulated mode, moves the prices of its sectors
-  async createEvent({ title, description, type, sectors, impact, durationMs, source = 'admin' }) {
+  // One part of a story: each sector it touches moves by its own amount
+  async publishStory({ title, description, moves }) {
+    const moved = moves.filter((m) => Math.abs(m.percent) >= 0.05);
+    const size = moved.reduce((most, m) => (Math.abs(m.percent) > Math.abs(most) ? m.percent : most), 0);
+    return this.createEvent({
+      title, description, source: 'story',
+      type: 'neutral',
+      sectors: moves.map((m) => m.sector),
+      moves: moved.map((m) => ({ sector: m.sector, percent: Math.round(m.percent * 100) / 100 })),
+      impact: Math.round(size * 100) / 100,
+      durationMs: 60 * 60 * 1000
+    });
+  }
+
+  async createEvent({ title, description, type, sectors, impact, moves, durationMs, source = 'admin' }) {
+    // Without separate moves, every named sector moves by the same amount
+    const percents = new Map((moves || sectors.map((sector) => ({ sector, percent: impact }))).map((m) => [m.sector, m.percent]));
     const event = await exclusive(async () => {
       const news = new MarketEvent({
-        title, description, type, sectors, impact, source,
+        title, description, type, sectors, impact, moves, source,
         endTime: new Date(Date.now() + durationMs)
       });
       await news.validate();
 
-      if (this.mode === 'simulated' && sectors.length && impact) {
+      if (this.mode === 'simulated' && [...percents.values()].some(Boolean)) {
         const date = pricing.dayKey();
-        const stocks = await Stock.find({ sector: { $in: sectors } }, PRICE_FIELDS).lean();
+        const stocks = await Stock.find({ sector: { $in: [...percents.keys()] } }, PRICE_FIELDS).lean();
         const updates = stocks
           // News cannot move a price that has stopped for the day, or move one past the limit
           .filter((stock) => !pricing.isHalted(stock, date))
@@ -196,7 +214,7 @@ class MarketSimulator {
             const dayOpen = pricing.openOf(stock, date);
             const { upper, lower } = pricing.limits(dayOpen);
             const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-            const moved = Math.max(lower, Math.min(upper, mid * (1 + impact / 100)));
+            const moved = Math.max(lower, Math.min(upper, mid * (1 + percents.get(stock.sector) / 100)));
             return priceUpdate(stock, Math.max(0.01, moved), dayOpen, date);
           });
         if (updates.length) await Stock.bulkWrite(updates);
