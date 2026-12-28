@@ -15,13 +15,18 @@ const { roundShares } = require('../utils/shares');
 const dollars = (amount) => `$${amount.toLocaleString('en-US')}`;
 
 // Why this order cannot be placed, or the terms on which it can
-const review = (user, stock, side, quantity) => {
+const review = (user, stock, side, quantity, forced = false) => {
   if (!pricing.isListed(stock)) throw new HttpError(503, 'This stock is not open for trading yet');
   if (pricing.isHalted(stock)) {
     throw new HttpError(409, `${stock.symbol} reached today's price limit, so trading in it stops until tomorrow`);
   }
   const holding = user.portfolio.find((p) => p.symbol === stock.symbol);
   if (side === 'sell' && !(roundShares(holding?.quantity || 0) >= quantity)) throw new HttpError(400, 'Insufficient shares');
+  // Shares pledged to a loan are sold only by the bank
+  const pledged = !forced && user.loan?.symbol === stock.symbol ? user.loan.quantity : 0;
+  if (side === 'sell' && pledged && quantity > roundShares(holding.quantity - pledged)) {
+    throw new HttpError(400, `${pledged} of your ${stock.symbol} shares are pledged to your loan. Repay it to sell them.`);
+  }
 
   const terms = pricing.quote(stock, side, quantity);
   if (terms.gross < 1) throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
@@ -161,7 +166,7 @@ const replay = (transaction, order) => {
 // something else together with the trade.
 // worstTotal is the most a buyer will pay, or the least a seller will accept, in dollars.
 const executeTrade = (userId, order) => exclusive(async () => {
-  const { symbol, side, quantity, requestId, worstTotal, accept, onFill } = order;
+  const { symbol, side, quantity, requestId, worstTotal, accept, onFill, forced } = order;
   let result;
 
   const attempt = () => mongoose.connection.transaction(async (session) => {
@@ -178,7 +183,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
     if (!user) throw new HttpError(404, 'User not found');
     const stock = await loadStock(symbol, session);
 
-    const terms = review(user, stock, side, quantity);
+    const terms = review(user, stock, side, quantity, forced);
     if (accept && !accept(terms)) throw new HttpError(409, 'The price is not good enough for this order');
     if (worstTotal !== undefined) {
       const worst = toCents(worstTotal);

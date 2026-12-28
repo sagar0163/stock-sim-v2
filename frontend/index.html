@@ -354,6 +354,7 @@
             <dl>
               <div><dt>Held by players</dt><dd>{{ money(economy.heldByPlayers) }}</dd></div>
               <div v-if="economy.bots"><dt>Held by {{ economy.bots }} bot traders</dt><dd>{{ money(economy.heldByBots) }}</dd></div>
+              <div v-if="economy.heldByCommercialBanks"><dt>Held by commercial banks</dt><dd>{{ money(economy.heldByCommercialBanks) }}</dd></div>
               <div><dt>Held by the bank</dt><dd>{{ money(economy.heldByBank) }}</dd></div>
               <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
@@ -390,6 +391,58 @@
               <progress :value="a.progress" :max="a.goal" :aria-label="a.title + ' progress'"></progress>
               <small class="muted">{{ a.earnedAt ? 'Earned ' + when(a.earnedAt) : a.progress + ' of ' + a.goal }}</small>
             </article>
+          </div>
+        </section>
+
+        <!-- Banks -->
+        <section v-if="view === 'bank'">
+          <h2>Banks</h2>
+          <p class="muted">Save to earn interest, or borrow against shares you hold. Banks compete, so compare their rates.</p>
+          <p v-if="!bank.banks.length && !loading.bank" class="empty muted">No bank has opened yet.</p>
+          <ul class="banks">
+            <li class="card" v-for="b in bank.banks" :key="b.id">
+              <span><strong>{{ b.name }}</strong> <small class="muted">{{ b.symbol }} · {{ b.style }}</small></span>
+              <small>Saving {{ b.depositRate }}% · Borrowing {{ b.loanRate }}% a year · lends up to {{ b.lendsUpToPercent }}%</small>
+              <small v-if="savedAt(b.id)">You have saved {{ money(savedAt(b.id)) }}</small>
+            </li>
+          </ul>
+          <p v-if="bank.problem" class="down" role="alert">{{ bank.problem }}</p>
+          <div v-if="bank.banks.length && bank.mine" class="card form">
+            <label>Bank
+              <select v-model="bank.chosen">
+                <option v-for="b in bank.banks" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </select>
+            </label>
+            <h3>Savings</h3>
+            <label>Amount <input type="number" inputmode="decimal" min="0.01" step="0.01" v-model.number="bank.save"></label>
+            <div class="line">
+              <button class="btn primary" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('deposit', { bank: bank.chosen, amount: bank.save })">Save it</button>
+              <button class="btn" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('withdraw', { bank: bank.chosen, amount: bank.save })">Take it out</button>
+            </div>
+            <small class="muted">You have {{ money(bank.mine.cash) }} in cash. Interest starts after a full day. A bank can run short, or fail.</small>
+          </div>
+
+          <div v-if="bank.mine && bank.mine.loan" class="card form">
+            <h3>Your loan</h3>
+            <p>You owe <strong>{{ money(bank.mine.loan.debt) }}</strong> to {{ bankName(bank.mine.loan.bank) }}. {{ bank.mine.loan.quantity }} {{ bank.mine.loan.symbol }} shares are pledged, now worth {{ money(bank.mine.loan.pledgedValue) }}.</p>
+            <p v-if="bank.mine.loan.warnedAt" class="down" role="alert">Your shares have fallen too far. Repay part of the loan now, or some of them will be sold.</p>
+            <label>Repay <input type="number" inputmode="decimal" min="0.01" step="0.01" v-model.number="bank.repay"></label>
+            <button class="btn primary" :disabled="bank.busy || !(bank.repay > 0)" @click="bankAction('repay', { amount: bank.repay })">Repay</button>
+          </div>
+          <div v-else-if="bank.banks.length && bank.limits" class="card form">
+            <h3>Borrow</h3>
+            <p v-if="!holdings.length" class="muted">Buy some shares first: a loan is made against them.</p>
+            <template v-else>
+              <label>Shares to pledge
+                <select v-model="bank.pledge">
+                  <option v-for="h in holdings" :key="h.symbol" :value="h.symbol">{{ h.symbol }} (you hold {{ h.quantity }})</option>
+                </select>
+              </label>
+              <label>How many <input type="number" inputmode="decimal" min="0.001" step="0.001" v-model.number="bank.quantity"></label>
+              <label>Amount to borrow <input type="number" inputmode="decimal" :min="bank.limits.min" step="0.01" v-model.number="bank.borrow"></label>
+              <button class="btn primary" :disabled="bank.busy || !bank.pledge || !(bank.quantity > 0) || !(bank.borrow > 0)" @click="bankAction('borrow', { bank: bank.chosen, symbol: bank.pledge, quantity: bank.quantity, amount: bank.borrow })">Borrow from {{ bankName(bank.chosen) }}</button>
+              <small class="muted">Pledged shares cannot be sold until you repay. If the loan passes {{ bank.limits.warnAtPercent }}% of their value you get a warning, then shares are sold. Borrowing can lose you more, faster.</small>
+            </template>
           </div>
         </section>
 

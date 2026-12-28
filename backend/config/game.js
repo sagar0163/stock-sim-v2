@@ -104,6 +104,20 @@ const COMMERCIAL_BANKS = Object.assign([
   vaultKeeps: scaled(2000000)
 });
 
+// Borrowing from the commercial banks (see services/loanService.js)
+const BANKING = {
+  minLoan: scaled(1000),
+  // The most one player can owe, and all players together against one company. The second
+  // keeps what borrowed money can do to a price below the cost of buying and selling.
+  maxLoan: scaled(100000),
+  maxPerCompany: scaled(150000),
+  // A warning when the debt passes this share of the pledged shares' value; after the grace
+  // time enough shares are sold to bring it back to `restoreTo`
+  warnAt: 0.7,
+  restoreTo: 0.5,
+  graceMs: 60 * 60 * 1000
+};
+
 // News stories told in four parts (see services/storyService.js)
 const STORIES = {
   atOnce: 3,
@@ -168,6 +182,7 @@ module.exports = {
   STORIES,
   CENTRAL_BANK,
   COMMERCIAL_BANKS,
+  BANKING,
   GROWTH,
   RECHARGE,
   BOTS,

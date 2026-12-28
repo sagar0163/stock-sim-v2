@@ -6,6 +6,7 @@ const valuation = require('./valuationService');
 const { executeTrade } = require('./tradeService');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents } = require('../utils/money');
+const { roundShares } = require('../utils/shares');
 
 const MAX_OPEN = 20;
 
@@ -26,14 +27,15 @@ const acceptable = (order) => (terms) => {
 const place = async (userId, { symbol, side, type, quantity, price }) => {
   const [stock, user, open] = await Promise.all([
     Stock.findOne({ symbol }, 'symbol name price').lean(),
-    User.findById(userId, 'portfolio cash').lean(),
+    User.findById(userId, 'portfolio cash loan').lean(),
     Order.countDocuments({ userId, status: 'open' })
   ]);
   if (!stock) throw new HttpError(404, 'Stock not found');
   if (open >= MAX_OPEN) throw new HttpError(400, `You can have at most ${MAX_OPEN} waiting orders`);
   if (type === 'stop' && side !== 'sell') throw new HttpError(400, 'A stop-loss order can only sell');
   if (side === 'sell') {
-    const held = user.portfolio.find((p) => p.symbol === symbol)?.quantity || 0;
+    const pledged = user.loan?.symbol === symbol ? user.loan.quantity : 0;
+    const held = roundShares((user.portfolio.find((p) => p.symbol === symbol)?.quantity || 0) - pledged);
     if (!(held >= quantity)) throw new HttpError(400, 'Insufficient shares');
     // Shares already promised to other waiting sell orders cannot be promised twice
     const promised = (await Order.find({ userId, symbol, side: 'sell', status: 'open' }, 'quantity').lean())

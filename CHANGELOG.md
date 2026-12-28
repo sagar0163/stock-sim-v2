@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 **Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.
 
 ### Added
+- Saving with and borrowing from the banks (the **Banks** screen): loans are made against shares, which cannot be sold until repaid; too large a fall brings a warning and then a sale. Savings and debts count in your total value.
 - Five competing commercial banks, capitalised from the vault and listed as stocks, with deposit and loan rates that follow the policy rate (`GET /api/market/banks`). They do not fail by chance.
 - A central bank policy rate (starting at 6%), shown with the money figures and at `GET /api/market/central-bank`. It moves by 0.25 only when a rates story ends.
 - News told as stories in four parts over a few days: a hint, a report, a distraction and an ending. Some hints come to nothing. Prices move to the average of the endings still possible, so no clue is free money. `STORIES=false` turns them off; `STORY_BEAT_MS` sets the time between parts (a day by default).
