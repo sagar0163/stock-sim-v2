@@ -3,6 +3,7 @@ const router = express.Router();
 const Stock = require('../models/Stock');
 const pricing = require('../services/pricing');
 const history = require('../services/historyService');
+const dividends = require('../services/dividendService');
 const { MARKET } = require('../config/game');
 const { LIST_FIELDS } = require('../services/marketSimulator');
 const { HttpError, asyncHandler } = require('../utils/errors');
@@ -107,11 +108,11 @@ router.get('/:symbol/daily', asyncHandler(async (req, res) => {
 
 // Get stock by symbol, including its price history
 router.get('/:symbol', asyncHandler(async (req, res) => {
-  const stock = await Stock.findOne({ symbol: validate.symbol(req.params.symbol) }, '-ref -k -issued -makerShares').lean();
+  const stock = await Stock.findOne({ symbol: validate.symbol(req.params.symbol) }, '-ref -k -issued -makerShares -dividendPeriod -totalReturn').lean();
   if (!stock) {
     throw new HttpError(404, 'Stock not found');
   }
-  res.json(stock);
+  res.json({ ...stock, dividend: dividends.describe(stock) });
 }));
 
 module.exports = router;

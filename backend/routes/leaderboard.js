@@ -27,7 +27,7 @@ router.get('/my-rank', auth, asyncHandler(async (req, res) => {
   if (!entry) {
     throw new HttpError(404, 'Ranking not available yet');
   }
-  res.json({ ...entry, period, totalTrades: await Transaction.countDocuments({ userId: req.user.id }) });
+  res.json({ ...entry, period, totalTrades: await Transaction.countDocuments({ userId: req.user.id, type: { $in: ['buy', 'sell'] } }) });
 }));
 
 module.exports = router;

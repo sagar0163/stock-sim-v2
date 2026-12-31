@@ -642,7 +642,7 @@ createApp({
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, dividend: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
@@ -653,7 +653,7 @@ createApp({
           api('/stocks/' + encodeURIComponent(symbol)),
           api(`/stocks/${encodeURIComponent(symbol)}/daily`)
         ]);
-        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily });
+        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily, dividend: stock.dividend });
       } catch (error) {
         report(error);
       }

@@ -10,6 +10,9 @@ process.env.LIFECYCLE = 'false';
 process.env.GROWTH = 'false';
 process.env.BOTS = 'false';
 process.env.STORIES = 'false';
+process.env.DIVIDENDS = 'false';
+// Yearly rates are checked against a plain year
+process.env.GAME_YEAR_DAYS = '365';
 delete process.env.FINNHUB_API_KEY;
 delete process.env.CORS_ORIGINS;
 

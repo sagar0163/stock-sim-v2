@@ -294,7 +294,7 @@
           <p v-if="history.summary" class="muted">Fees paid: {{ money(history.summary.fees) }}</p>
           <p v-if="history.summary" class="glossary muted">What do these mean? <term name="realised"></term> <term name="fee"></term> <term name="spread"></term></p>
           <form class="toolbar" @submit.prevent="loadHistory()">
-            <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+            <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option><option value="dividend">Dividend</option></select></label>
             <label>Symbol <input v-model="history.symbol" maxlength="12"></label>
             <label>From <input v-model="history.from" type="date"></label>
             <label>To <input v-model="history.to" type="date"></label>
@@ -544,7 +544,7 @@
     <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="trade.symbol = null" @click.self="closeTrade">
       <div v-if="selected" class="trade-body">
         <div class="line">
-          <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small></div>
+          <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small><small v-if="trade.dividend" class="muted"> · Dividend {{ trade.dividend.yearlyPercent }}% a game year, next {{ trade.dividend.nextDate }}. The price drops by the same amount that day.</small></div>
           <div class="line">
             <button class="star static" :class="{ on: watchSymbols.has(selected.symbol) }" :aria-pressed="watchSymbols.has(selected.symbol)" aria-label="Watch this stock" @click="toggleWatch(selected.symbol)">★</button>
             <button class="icon-btn" aria-label="Close" @click="closeTrade">✕</button>

@@ -6,7 +6,7 @@ const Account = require('../models/Account');
 const GrowthState = require('../models/GrowthState');
 const ledger = require('./ledger');
 const pricing = require('./pricing');
-const { GROWTH } = require('../config/game');
+const { GROWTH, GAME_YEAR_DAYS } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 
@@ -14,7 +14,7 @@ const current = async () =>
   (await GrowthState.findById('state').lean()) || { ratePercent: GROWTH.startPercent, source: 'starting value', lastIssuedDay: '' };
 
 // What one day's issue comes to, in whole cents, rounded down
-const dailyCents = (supplyCents, ratePercent) => Math.floor((supplyCents * ratePercent) / 100 / 365);
+const dailyCents = (supplyCents, ratePercent) => Math.floor((supplyCents * ratePercent) / 100 / GAME_YEAR_DAYS);
 
 // Sets the yearly rate. It must stay within the limits and move by a small step.
 const setRate = (ratePercent, source) => exclusive(async () => {

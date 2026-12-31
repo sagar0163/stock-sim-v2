@@ -16,7 +16,7 @@ const economy = require('./economyService');
 const policy = require('./policyService');
 const pricing = require('./pricing');
 const { executeTrade } = require('./tradeService');
-const { BANKING, CENTRAL_BANK } = require('../config/game');
+const { BANKING, CENTRAL_BANK, GAME_YEAR_DAYS } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { toCents, fromCents } = require('../utils/money');
@@ -126,7 +126,7 @@ const borrow = (userId, { bank: bankId, symbol, quantity, cents }) => change(use
   await move(user, bankId, -cents, 'loan', session);
   // The first day's interest is charged at once, so that a loan cannot be had for free
   const { rate } = await policy.current();
-  const interest = Math.ceil((cents * (rate + bank.loanMargin)) / 36500);
+  const interest = Math.ceil((cents * (rate + bank.loanMargin)) / (100 * GAME_YEAR_DAYS));
   user.loan = { bank: bankId, symbol, quantity, cents: cents + interest, day: pricing.dayKey() };
 });
 
@@ -167,7 +167,7 @@ const accrue = (userId, today = pricing.dayKey()) => change(userId, async (user,
     const days = daysSince(held.day, today);
     if (days <= 0) continue;
     const { depositMargin } = await Bank.findById(held.bank).session(session).lean();
-    const due = (Math.min(held.cents, held.settled) * Math.max(0, rate - depositMargin) * days) / 36500 + held.carry;
+    const due = (Math.min(held.cents, held.settled) * Math.max(0, rate - depositMargin) * days) / (100 * GAME_YEAR_DAYS) + held.carry;
     const whole = Math.floor(due);
     const vault = (await Account.findById(banks.accountOf(held.bank)).session(session).lean())?.cents || 0;
     const paid = Math.min(whole, vault);
@@ -181,7 +181,7 @@ const accrue = (userId, today = pricing.dayKey()) => change(userId, async (user,
     const days = daysSince(loan.day, today);
     if (days > 0) {
       const { loanMargin } = await Bank.findById(loan.bank).session(session).lean();
-      const due = (loan.cents * (rate + loanMargin) * days) / 36500 + loan.carry;
+      const due = (loan.cents * (rate + loanMargin) * days) / (100 * GAME_YEAR_DAYS) + loan.carry;
       loan.cents += Math.floor(due);
       loan.carry = due - Math.floor(due);
       loan.day = today;
