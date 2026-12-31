@@ -2,6 +2,8 @@
 process.env.GAME_SCALE = process.env.GAME_SCALE || '1';
 process.env.JWT_SECRET = 'test-only-secret';
 process.env.AUTH_RATE_LIMIT = '1000';
+process.env.REGISTER_RATE_LIMIT = '1000';
+process.env.ALLOW_TEST_PAYMENTS = 'true';
 process.env.API_RATE_LIMIT = '100000';
 process.env.AUTO_NEWS = 'false';
 process.env.LIFECYCLE = 'false';

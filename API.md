@@ -324,7 +324,7 @@ POST /api/recharge/webhook      (the payment provider)
 Header: X-Signature = HMAC-SHA256 of the raw body, in hex, with PAYMENT_WEBHOOK_SECRET
 Body: { paymentId, status: "succeeded" | "failed" | "refunded" }
 
-POST /api/recharge/:id/test-pay (player, test provider, never in production)
+POST /api/recharge/:id/test-pay (player, test provider, needs ALLOW_TEST_PAYMENTS=true, never in production)
 ```
 A player buys game dollars with real money. The bank pays them out of its vault, so no money is created. The price is set by what is left in the vault: a game dollar costs `baseRate x (reference vault / vault)`, so it doubles when half the vault is gone. There is no cap on an order or a day. An order pays for the whole stretch of price it moves through, so splitting it saves nothing, and the vault cannot be emptied because the price grows without limit as it nears empty. Money returning to the vault (fees, resets, growth) brings the price down. Game dollars are credited only when the provider confirms the payment, and a repeated confirmation does nothing. A refund takes back the cash the player still holds; what they already spent stays with them and is recorded as `shortfallCents`. If the vault can no longer fund a paid order it becomes `refund_due`.
 

@@ -21,6 +21,12 @@ const authLimiter = () => limiter({
   skipSuccessfulRequests: true
 });
 
+// Every new account is given starting money, so successful sign-ups are counted too
+const registerLimiter = () => limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: () => number('REGISTER_RATE_LIMIT', 10)
+});
+
 const apiLimiter = () => limiter({
   windowMs: 60 * 1000,
   limit: () => number('API_RATE_LIMIT', 600)
@@ -46,4 +52,4 @@ const headers = () => helmet({
   strictTransportSecurity: false
 });
 
-module.exports = { allowedOrigins, authLimiter, apiLimiter, headers };
+module.exports = { allowedOrigins, authLimiter, registerLimiter, apiLimiter, headers };

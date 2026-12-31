@@ -65,7 +65,8 @@ const start = async () => {
   }, ECONOMY.checkIntervalMs);
 
   const port = process.env.PORT || 3000;
-  server.listen(port, () => console.log(`Server running: http://localhost:${port}`));
+  // HOST=127.0.0.1 keeps the game to this computer
+  server.listen(port, process.env.HOST || undefined, () => console.log(`Server running: http://localhost:${port}`));
 
   const shutdown = () => {
     marketSimulator.stop();
