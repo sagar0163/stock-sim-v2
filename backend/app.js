@@ -53,6 +53,7 @@ const createApp = () => {
   api.use('/market', require('./routes/market'));
   api.use('/recharge', require('./routes/recharge'));
   api.use('/bank', require('./routes/bank'));
+  api.use('/lessons', require('./routes/lessons'));
   api.use('/account', require('./routes/account'));
   api.use((req, res) => res.status(404).json({ message: 'Not found' }));
 

@@ -53,6 +53,7 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
   }, session);
   await ledger.grant(user, toCents(STARTING_BALANCE), 'reset', session);
   user.resets += 1;
+  user.lessonCents = 0;
   user.lastResetAt = new Date();
   await user.save({ session });
 

@@ -142,6 +142,7 @@ createApp({
       Object.assign(orders, { open: [], closed: [] });
       history.items = [];
       awards.value = [];
+      Object.assign(lessons, { data: null, result: null });
       menuOpen.value = false;
     };
 
@@ -391,6 +392,19 @@ createApp({
     });
 
     const awards = ref([]);
+    const lessons = reactive({ data: null, result: null, busy: false });
+    const loadLessons = () => run('lessons', async () => { lessons.data = await api('/lessons'); });
+    const answerLesson = async (choice) => {
+      lessons.busy = true;
+      try {
+        lessons.result = await api('/lessons/answer', { method: 'POST', body: { lesson: lessons.data.lesson.id, choice } });
+        await Promise.all([loadLessons(), loadPortfolio()]);
+      } catch (error) {
+        report(error);
+      } finally {
+        lessons.busy = false;
+      }
+    };
     const earnedCount = computed(() => awards.value.filter((a) => a.earnedAt).length);
     const loadAwards = (announce = false) => run('awards', async () => {
       const before = new Set(awards.value.filter((a) => a.earnedAt).map((a) => a.id));
@@ -752,7 +766,7 @@ createApp({
       watchlist: loadWatchlist,
       history: () => loadHistory(),
       news: loadNews,
-      awards: () => loadAwards(),
+      awards: () => { lessons.result = null; loadAwards(); loadLessons(); },
       bank: loadBank,
       shop: loadShop,
       admin: loadNews
@@ -850,7 +864,7 @@ createApp({
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
-      ranks, loadRanks, awards, earnedCount, news, isRunning,
+      ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
       note, newsNote, concentration, chartPoints,

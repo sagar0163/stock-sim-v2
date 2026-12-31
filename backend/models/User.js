@@ -49,6 +49,11 @@ const userSchema = new mongoose.Schema({
       carry: { type: Number, default: 0 }, day: String, warnedAt: Date
     }, { _id: false })
   },
+  // Paid lessons answered rightly, the last day one was tried, and what they have paid since
+  // the player last started
+  lessonsDone: [{ type: String }],
+  lessonDay: String,
+  lessonCents: { type: Number, default: 0 },
   watchlist: [{
     type: String
   }],
