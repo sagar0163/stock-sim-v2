@@ -32,6 +32,13 @@ const searchFilter = (query) => {
   return { $or: [{ symbol: { $regex: pattern, $options: 'i' } }, { name: { $regex: pattern, $options: 'i' } }] };
 };
 
+// Requests for the same list that arrive while one is being read share its answer
+const reading = new Map();
+const shared = (key, read) => {
+  if (!reading.has(key)) reading.set(key, read().finally(() => reading.delete(key)));
+  return reading.get(key);
+};
+
 // Get all stocks
 router.get('/', asyncHandler(async (req, res) => {
   const page = validate.integer(req.query.page, 'page', { min: 1, max: 10000, fallback: 1 });
@@ -40,10 +47,10 @@ router.get('/', asyncHandler(async (req, res) => {
   const sort = validate.oneOf(req.query.sort, 'sort', Object.keys(SORTS), 'symbol');
   const filter = sector ? { sector } : {};
 
-  const [stocks, total] = await Promise.all([
+  const [stocks, total] = await shared(JSON.stringify([page, limit, sector, sort]), () => Promise.all([
     listWithSpark(Stock.find(filter).sort(SORTS[sort]).skip((page - 1) * limit).limit(limit)),
     Stock.countDocuments(filter)
-  ]);
+  ]));
 
   res.json({ stocks, total, totalPages: Math.ceil(total / limit), currentPage: page });
 }));

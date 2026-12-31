@@ -2,7 +2,6 @@
 const Order = require('../models/Order');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
-const valuation = require('./valuationService');
 const { executeTrade } = require('./tradeService');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents } = require('../utils/money');
@@ -115,7 +114,6 @@ const run = async () => {
     const stock = await Stock.findOne({ symbol: order.symbol }, 'price').lean();
     prices.set(order.symbol, stock.price);
   }
-  if (filled) valuation.clearCache();
   return filled;
 };
 
