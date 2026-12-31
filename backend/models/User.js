@@ -70,9 +70,14 @@ const userSchema = new mongoose.Schema({
 }, { optimisticConcurrency: true });
 
 // Hash password before saving
-userSchema.pre('save', async function() {
-  if (!this.isModified('password')) return;
+userSchema.methods.hashPassword = async function() {
   this.password = await bcrypt.hash(this.password, 10);
+  this.$locals.hashed = this.password;
+};
+
+userSchema.pre('save', async function() {
+  if (!this.isModified('password') || this.$locals.hashed === this.password) return;
+  await this.hashPassword();
 });
 
 // Compare password method

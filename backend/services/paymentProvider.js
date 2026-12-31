@@ -6,8 +6,10 @@ const { HttpError } = require('../utils/errors');
 
 const mode = () => process.env.PAYMENT_PROVIDER || 'test';
 
-// The test confirmation button works only outside production
-const canSimulate = () => mode() === 'test' && process.env.NODE_ENV !== 'production';
+// The test confirmation button hands out game money for nothing, so it must be asked for,
+// and it never works in production
+const canSimulate = () => mode() === 'test' && process.env.ALLOW_TEST_PAYMENTS === 'true' &&
+  process.env.NODE_ENV !== 'production';
 
 const createPayment = async () => {
   if (mode() !== 'test') throw new HttpError(501, 'Real payments are not connected yet');

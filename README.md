@@ -143,6 +143,9 @@ Set these in `backend/.env`, or for Docker in your shell or a `.env` file next t
 | `TRUST_PROXY` | empty | Number of reverse proxies in front of the app |
 | `API_RATE_LIMIT` | `600` | Requests per minute per address |
 | `AUTH_RATE_LIMIT` | `20` | Failed sign-ins per 15 minutes per address |
+| `REGISTER_RATE_LIMIT` | `10` | New accounts per hour per address |
+| `HOST` | all | Set to `127.0.0.1` to keep the game to this computer |
+| `ALLOW_TEST_PAYMENTS` | off | `true` shows the pretend payment button (never in production) |
 
 With a free Finnhub key only a few stocks are refreshed on each update, so a large stock list updates slowly.
 

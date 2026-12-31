@@ -1,9 +1,10 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const { generateToken, auth } = require('../middleware/auth');
-const { authLimiter } = require('../middleware/security');
+const { authLimiter, registerLimiter } = require('../middleware/security');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
 const valuation = require('../services/valuationService');
@@ -11,6 +12,8 @@ const ledger = require('../services/ledger');
 const { STARTING_BALANCE } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { toCents, fromCents } = require('../utils/money');
+
+const NO_ACCOUNT_HASH = bcrypt.hashSync('no account has this password', 10);
 
 const publicUser = (user) => ({
   id: user._id,
@@ -26,7 +29,7 @@ const publicUser = (user) => ({
 });
 
 // Register
-router.post('/register', authLimiter(), asyncHandler(async (req, res) => {
+router.post('/register', registerLimiter(), asyncHandler(async (req, res) => {
   const username = validate.username(req.body.username);
   const email = validate.email(req.body.email);
   const password = validate.newPassword(req.body.password);
@@ -35,10 +38,12 @@ router.post('/register', authLimiter(), asyncHandler(async (req, res) => {
     throw new HttpError(400, 'That username or email is already registered');
   }
 
+  // Hashing is slow, so it is done before joining the queue that all trades wait in
+  const user = new User({ username, email, password });
+  await user.hashPassword();
+
   // The account and its starting money are saved together
-  let user;
   await exclusive(() => mongoose.connection.transaction(async (session) => {
-    user = new User({ username, email, password });
     await ledger.grant(user, toCents(STARTING_BALANCE), 'grant', session);
     await user.save({ session });
   }));
@@ -58,7 +63,9 @@ router.post('/login', authLimiter(), asyncHandler(async (req, res) => {
   }
 
   const user = await User.findOne({ email });
-  if (!user || !(await user.comparePassword(password))) {
+  // An unknown address takes as long to refuse as a wrong password
+  const matches = user ? await user.comparePassword(password) : await bcrypt.compare(password, NO_ACCOUNT_HASH);
+  if (!user || !matches) {
     throw new HttpError(400, 'Invalid credentials');
   }
 
