@@ -149,6 +149,17 @@ Set these in `backend/.env`, or for Docker in your shell or a `.env` file next t
 
 With a free Finnhub key only a few stocks are refreshed on each update, so a large stock list updates slowly.
 
+## Bot players
+
+A swarm of ordinary accounts that trade, save, borrow and leave orders, against a game on this computer:
+
+```bash
+cd backend
+npm run swarm -- --bots 25 --url http://localhost:3000
+```
+
+Start the game with `REGISTER_RATE_LIMIT` of at least the number of bots and an `API_RATE_LIMIT` above the swarm's `--rate` (240 requests a minute by default).
+
 ## Tests
 
 The tests need a MongoDB replica set on `localhost:27017` (or set `MONGODB_TEST_URI`). They use their own databases, named `stocksim_test_*`, and delete them afterwards.
