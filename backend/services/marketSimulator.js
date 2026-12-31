@@ -244,8 +244,10 @@ class MarketSimulator {
     const sectors = SECTORS.filter((s) => available.includes(s));
     if (!sectors.length) return null;
     const sector = sectors[Math.floor(Math.random() * sectors.length)];
+    const news = newsTemplates.pick(sector);
     return this.createEvent({
-      ...newsTemplates.pick(sector),
+      ...news,
+      impact: Math.round(news.impact * MARKET.autoNewsScale * 100) / 100,
       sectors: [sector],
       durationMs: 15 * 60 * 1000,
       source: 'auto'

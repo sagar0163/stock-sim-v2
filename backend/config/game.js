@@ -161,8 +161,11 @@ const MARKET = {
   // About half an hour of price points at the default tick
   historyPoints: 360,
   sparkPoints: 30,
-  // Simulated mode publishes a news event this often
-  autoNewsMs: 4 * 60 * 1000
+  // Simulated mode publishes a news event this often, moving its sector by this share of the
+  // headline's size. Together a sector's day of news is worth about 2%, like its random moves:
+  // more, and prices keep reaching the daily limit.
+  autoNewsMs: 20 * 60 * 1000,
+  autoNewsScale: 0.25
 };
 
 // Allowed stock sectors: the app's original names plus the remaining GICS sectors
