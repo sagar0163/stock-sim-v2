@@ -632,9 +632,17 @@ createApp({
       }
     };
 
+    // One share if that is a modest order, otherwise what a quarter of the cash buys
+    const startingShares = (symbol, side) => {
+      if (side === 'sell') return Math.min(1, heldShares(symbol)) || 1;
+      const spend = (user.value?.balance || 0) / 4;
+      const { price } = quotes[symbol];
+      return price <= spend ? 1 : Math.max(0.001, Math.floor((spend / price) * 1000) / 1000);
+    };
+
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || 1, review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });

@@ -256,5 +256,7 @@ describe('market', () => {
     const created = await simulator.createRandomEvent();
     assert.equal(created.source, 'auto');
     assert.equal(created.sectors.length, 1);
+    // Small enough that a day of headlines does not keep prices at the daily limit
+    assert.ok(Math.abs(created.impact) <= 1, String(created.impact));
   });
 });
