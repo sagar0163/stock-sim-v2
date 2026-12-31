@@ -18,7 +18,7 @@ const transactionSchema = new mongoose.Schema({
   type: {
     type: String,
     required: true,
-    enum: ['buy', 'sell', 'writeoff']
+    enum: ['buy', 'sell', 'writeoff', 'dividend']
   },
   quantity: {
     type: Number,

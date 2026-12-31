@@ -10,6 +10,15 @@ const STARTING_BALANCE = scaled(100000);
 // A player may start again once their total value falls below this
 const RESET_THRESHOLD = scaled(50000);
 
+// A year in the game, in real days. Interest, money growth and dividends run on it.
+const GAME_YEAR_DAYS = Number(process.env.GAME_YEAR_DAYS) || 28;
+
+// Yearly dividend, in percent of the price, paid a quarter at a time
+const DIVIDENDS = {
+  percent: 2,
+  bySector: { Technology: 1, Entertainment: 1, Finance: 4, Energy: 4, Utilities: 4, Telecom: 5 }
+};
+
 const MAX_ORDER_QUANTITY = 1000000;
 // Shares can be split into thousandths
 const MIN_ORDER_QUANTITY = 0.001;
@@ -186,6 +195,8 @@ const normalizeSector = (sector) => SECTOR_ALIASES[sector] || sector;
 
 module.exports = {
   SCALE,
+  GAME_YEAR_DAYS,
+  DIVIDENDS,
   STARTING_BALANCE,
   RESET_THRESHOLD,
   MAX_ORDER_QUANTITY,

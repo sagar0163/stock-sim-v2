@@ -52,6 +52,9 @@ const stockSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // The last quarter a dividend was dealt with, and what reinvesting them all would have added
+  dividendPeriod: Number,
+  totalReturn: { type: Number, default: 1 },
   dayDate: {
     type: String,
     default: ''

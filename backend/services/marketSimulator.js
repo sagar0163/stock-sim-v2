@@ -7,6 +7,7 @@ const loans = require('./loanService');
 const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
+const dividends = require('./dividendService');
 const lifecycle = require('./lifecycleService');
 const growth = require('./growthService');
 const bots = require('./botService');
@@ -158,6 +159,7 @@ class MarketSimulator {
     await bots.maybeRun();
     await stories.maybeRun((news) => this.publishStory(news)).catch((error) => console.error('Error telling a story:', error));
     await loans.maybeRun();
+    await dividends.maybeRun().catch((error) => console.error('Error paying dividends:', error));
     await orders.run();
 
     await this.broadcast();

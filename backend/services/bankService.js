@@ -10,7 +10,7 @@ const lifecycle = require('./lifecycleService');
 const User = require('../models/User');
 const policy = require('./policyService');
 const pricing = require('./pricing');
-const { COMMERCIAL_BANKS, BANKING, CENTRAL_BANK } = require('../config/game');
+const { COMMERCIAL_BANKS, BANKING, CENTRAL_BANK, GAME_YEAR_DAYS } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { toCents, fromCents } = require('../utils/money');
 
@@ -133,7 +133,7 @@ const cover = async (id, cents, session) => {
 const settle = (today = pricing.dayKey()) => exclusive(() => mongoose.connection.transaction(async (session) => {
   const { rate } = await policy.current();
   for (const bank of await Bank.find({ failedAt: null, owed: { $gt: 0 }, owedDay: { $ne: today } }).session(session)) {
-    bank.owed += Math.ceil((bank.owed * (rate + CENTRAL_BANK.lendingMargin)) / 36500);
+    bank.owed += Math.ceil((bank.owed * (rate + CENTRAL_BANK.lendingMargin)) / (100 * GAME_YEAR_DAYS));
     bank.owedDay = today;
     const saved = (await savers(bank._id, session)).reduce((sum, u) => sum + savedIn(u, bank._id), 0);
     const spare = await cashOf(bank._id, session) - Math.ceil((saved * CENTRAL_BANK.reservePercent) / 100);

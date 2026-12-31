@@ -5,7 +5,9 @@ const Stock = require('../models/Stock');
 const pricing = require('./pricing');
 const { percent } = require('../utils/money');
 
-const currentPrices = () => Stock.find({}, '-_id symbol price').lean();
+// Prices with every dividend put back in, so that holding everything counts them too
+const currentPrices = async () => (await Stock.find({}, '-_id symbol price totalReturn').lean())
+  .map(({ symbol, price, totalReturn }) => ({ symbol, price: price * (totalReturn || 1) }));
 
 // The comparison starts the first time it is asked for: on joining, or after starting again
 const startOf = async (userId, value) => {
