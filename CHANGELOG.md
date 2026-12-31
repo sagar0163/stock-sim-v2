@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 **Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.
 
 ### Added
+- Banks can fail. Stories about a bank give warning signs, some of them false. On failure the central bank protects savings up to a limit, loans move to another bank, the shares are written off, and a new bank is licensed if fewer than four are left.
 - Saving with and borrowing from the banks (the **Banks** screen): loans are made against shares, which cannot be sold until repaid; too large a fall brings a warning and then a sale. Savings and debts count in your total value.
 - Five competing commercial banks, capitalised from the vault and listed as stocks, with deposit and loan rates that follow the policy rate (`GET /api/market/banks`). They do not fail by chance.
 - A central bank policy rate (starting at 6%), shown with the money figures and at `GET /api/market/central-bank`. It moves by 0.25 only when a rates story ends.

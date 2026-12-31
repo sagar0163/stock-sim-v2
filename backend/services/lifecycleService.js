@@ -179,4 +179,4 @@ const maybeRun = async () => {
   return daily();
 };
 
-module.exports = { daily, maybeRun };
+module.exports = { daily, maybeRun, fail };

@@ -70,8 +70,8 @@ window.Learn = (() => {
     const moves = event.moves?.length ? event.moves
       : event.sectors.map((sector) => ({ sector, percent: event.impact })).filter((m) => m.percent);
     if (mode !== 'simulated' || !moves.length) return 'This headline did not move any prices.';
-    const said = moves.map((m) => `${m.sector} ${m.percent > 0 ? 'rose' : 'fell'} by up to ${Math.abs(m.percent).toFixed(1)}%`);
-    const yours = held.filter((p) => moves.some((m) => m.sector === p.sector)).map((p) => p.symbol);
+    const said = moves.map((m) => `${m.symbol || m.sector} ${m.percent > 0 ? 'rose' : 'fell'} by up to ${Math.abs(m.percent).toFixed(1)}%`);
+    const yours = held.filter((p) => moves.some((m) => (m.symbol ? m.symbol === p.symbol : m.sector === p.sector))).map((p) => p.symbol);
     return `${said.join(', ')} as this was published, before anyone could trade. Trading on it now does not catch that move.`
       + (yours.length ? ` You hold ${yours.join(', ')}.` : '');
   };

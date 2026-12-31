@@ -16,9 +16,10 @@ describe('commercial banks', () => {
 
   it('are capitalised from the vault and listed, once', async () => {
     const before = await vault();
-    assert.equal(await banks.open(), COMMERCIAL_BANKS.length);
+    const first = COMMERCIAL_BANKS.filter((b) => !b.reserve);
+    assert.equal(await banks.open(), first.length);
     assert.equal(await banks.open(), 0);
-    const capital = COMMERCIAL_BANKS.reduce((sum, b) => sum + b.capital * 100, 0);
+    const capital = first.reduce((sum, b) => sum + b.capital * 100, 0);
     assert.equal(before - await vault(), capital);
     await t.assertBalanced();
 

@@ -127,3 +127,24 @@ module.exports = [
     })
   }
 ];
+
+// Stories about one bank's loan book. A failed bank's shares are worth nothing, so that
+// ending is the whole price. {bank} is the bank's name. Riskier banks fail more often.
+const bankStory = (risk, failChance) => ({
+  key: `bank-${risk}`,
+  bank: risk,
+  size: 100,
+  targets: {},
+  hint: ['{bank} has been lending very fast', 'A report asks whether all of it can be repaid.'],
+  strong: ['Borrowers from {bank} miss payments', 'The bank says it is looking into it.'],
+  weak: ['{bank} says its loans are sound', 'A few borrowers are late, most are paying.'],
+  noise: ['{bank} opens new branches', 'Nothing to do with its loan book.'],
+  outcomes: [
+    { name: 'confirmed', chance: failChance, value: -0.95, strong: 0.9, bank: 'fail', text: ['{bank} has failed', 'Its losses were too large. Savings are protected only up to the central bank\'s limit.'] },
+    { name: 'partly', chance: 0.25, value: -0.25, strong: 0.6, bank: 'lose', text: ['{bank} reports heavy loan losses', 'It survives, with less money than before.'] },
+    { name: 'fizzled', chance: 0.6 - failChance, value: 0, strong: 0.25, text: ['{bank} borrowers catch up', 'The loans look sound after all.'] },
+    { name: 'reversed', chance: 0.15, value: 0.08, strong: 0.1, text: ['{bank} reports record results', 'The fast lending has paid off.'] }
+  ]
+});
+
+module.exports.push(bankStory('aggressive', 0.2), bankStory('balanced', 0.1), bankStory('cautious', 0.05));

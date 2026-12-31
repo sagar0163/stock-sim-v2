@@ -419,7 +419,7 @@
               <button class="btn primary" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('deposit', { bank: bank.chosen, amount: bank.save })">Save it</button>
               <button class="btn" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('withdraw', { bank: bank.chosen, amount: bank.save })">Take it out</button>
             </div>
-            <small class="muted">You have {{ money(bank.mine.cash) }} in cash. Interest starts after a full day. A bank can run short, or fail.</small>
+            <small class="muted">You have {{ money(bank.mine.cash) }} in cash. Interest starts after a full day. A bank can run short, or fail. If it does, only part of a large saving is protected.</small>
           </div>
 
           <div v-if="bank.mine && bank.mine.loan" class="card form">

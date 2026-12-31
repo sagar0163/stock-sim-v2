@@ -38,7 +38,7 @@ const change = (userId, work) => exclusive(async () => {
 });
 
 const findBank = async (id, session) => {
-  const bank = await Bank.findById(id).session(session).lean();
+  const bank = await Bank.findOne({ _id: id, failedAt: null }).session(session).lean();
   if (!bank) throw new HttpError(404, 'Bank not found');
   return bank;
 };
@@ -68,6 +68,7 @@ const deposit = (userId, bankId, cents) => change(userId, async (user, session) 
 const withdraw = (userId, bankId, cents) => change(userId, async (user, session) => {
   const held = savedWith(user, bankId);
   if (!held || held.cents < cents) throw new HttpError(400, 'You do not have that much saved there');
+  await banks.cover(bankId, cents, session);
   await move(user, bankId, -cents, 'withdraw', session);
   held.cents -= cents;
   held.settled = Math.min(held.settled, held.cents);
@@ -165,7 +166,7 @@ const accrue = (userId, today = pricing.dayKey()) => change(userId, async (user,
   for (const held of user.savings) {
     const days = daysSince(held.day, today);
     if (days <= 0) continue;
-    const { depositMargin } = await findBank(held.bank, session);
+    const { depositMargin } = await Bank.findById(held.bank).session(session).lean();
     const due = (Math.min(held.cents, held.settled) * Math.max(0, rate - depositMargin) * days) / 36500 + held.carry;
     const whole = Math.floor(due);
     const vault = (await Account.findById(banks.accountOf(held.bank)).session(session).lean())?.cents || 0;
@@ -179,7 +180,7 @@ const accrue = (userId, today = pricing.dayKey()) => change(userId, async (user,
   if (loan?.bank) {
     const days = daysSince(loan.day, today);
     if (days > 0) {
-      const { loanMargin } = await findBank(loan.bank, session);
+      const { loanMargin } = await Bank.findById(loan.bank).session(session).lean();
       const due = (loan.cents * (rate + loanMargin) * days) / 36500 + loan.carry;
       loan.cents += Math.floor(due);
       loan.carry = due - Math.floor(due);
@@ -204,18 +205,30 @@ const checkMargin = async (userId, now = new Date()) => {
   const { cents: debt, warnedAt } = user.loan;
   const value = await pledgedValue(user);
 
-  // Nothing left to sell: whatever cash there is goes to the debt
+  // Nothing left to sell: the debt is collected from cash, and from savings if that is short
   if (!value.cents) {
-    const amount = Math.min(user.cash, debt);
-    if (amount > 0) await change(userId, (u, session) => payOff(u, amount, session));
+    await change(userId, async (u, session) => {
+      for (const held of [...u.savings]) {
+        const short = Math.max(0, u.loan.cents - u.cash);
+        const vault = (await Account.findById(banks.accountOf(held.bank)).session(session).lean())?.cents || 0;
+        const taken = Math.min(short, held.cents, vault);
+        if (!taken) continue;
+        await move(u, held.bank, -taken, 'withdraw', session);
+        held.cents -= taken;
+        held.settled = Math.min(held.settled, held.cents);
+        if (!held.cents) u.savings.pull(held);
+      }
+      const amount = Math.min(u.cash, u.loan.cents);
+      if (amount > 0) await payOff(u, amount, session);
+    });
     return 'collected';
   }
   if (debt <= value.cents * BANKING.warnAt) {
-    if (warnedAt) await User.updateOne({ _id: userId }, { $unset: { 'loan.warnedAt': 1 } });
+    if (warnedAt) await User.updateOne({ _id: userId, 'loan.bank': { $exists: true } }, { $unset: { 'loan.warnedAt': 1 } });
     return 'safe';
   }
   if (!warnedAt) {
-    await User.updateOne({ _id: userId }, { 'loan.warnedAt': now });
+    await User.updateOne({ _id: userId, 'loan.bank': { $exists: true } }, { 'loan.warnedAt': now });
     return 'warned';
   }
   if (now - warnedAt < BANKING.graceMs) return 'warned';
@@ -248,16 +261,22 @@ const checkMargin = async (userId, now = new Date()) => {
 
 // Called for every tick of the market
 const maybeRun = async () => {
+  await banks.settle().catch((error) => console.error('Error settling the banks:', error.message));
   const users = await User.find(
     { $or: [{ 'loan.bank': { $exists: true } }, { 'savings.0': { $exists: true } }] },
     'loan.bank loan.day savings.day'
   ).lean();
   const today = pricing.dayKey();
   for (const user of users) {
-    if ([user.loan?.day, ...(user.savings || []).map((s) => s.day)].some((day) => day && day !== today)) {
-      await accrue(user._id, today);
+    // One account that cannot be dealt with must not stop the others, or the market
+    try {
+      if ([user.loan?.day, ...(user.savings || []).map((s) => s.day)].some((day) => day && day !== today)) {
+        await accrue(user._id, today);
+      }
+      if (user.loan?.bank) await checkMargin(user._id);
+    } catch (error) {
+      console.error(`Error on the bank account of ${user._id}:`, error.message);
     }
-    if (user.loan?.bank) await checkMargin(user._id);
   }
 };
 

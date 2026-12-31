@@ -98,10 +98,14 @@ const COMMERCIAL_BANKS = Object.assign([
   bankOf('harbour', 'Harbour Trust', 'HRBT', 'cautious', 72, 2.5, 2, 0.35),
   bankOf('meridian', 'Meridian Bank', 'MRDB', 'balanced', 55, 1.75, 3, 0.5),
   bankOf('northgate', 'Northgate Bank', 'NGTB', 'balanced', 61, 2, 2.75, 0.5),
-  bankOf('pippal', 'Pippal Bank', 'PPLB', 'picky', 84, 1.75, 1.75, 0.5)
+  bankOf('pippal', 'Pippal Bank', 'PPLB', 'picky', 84, 1.75, 1.75, 0.5),
+  // Licensed only when failures leave fewer than the minimum
+  { ...bankOf('saffron', 'Saffron Bank', 'SFRB', 'cautious', 50, 2.25, 2.25, 0.4), reserve: true },
+  { ...bankOf('cedar', 'Cedar Bank', 'CDRB', 'balanced', 58, 1.75, 3, 0.5), reserve: true }
 ], {
   // No bank is opened if it would leave the vault below this
-  vaultKeeps: scaled(2000000)
+  vaultKeeps: scaled(2000000),
+  fewest: 4
 });
 
 // Borrowing from the commercial banks (see services/loanService.js)
@@ -115,14 +119,20 @@ const BANKING = {
   // time enough shares are sold to bring it back to `restoreTo`
   warnAt: 0.7,
   restoreTo: 0.5,
-  graceMs: 60 * 60 * 1000
+  graceMs: 60 * 60 * 1000,
+  // What the central bank guarantees of one player's savings in a bank that fails, and the
+  // share of the failed bank's cash that is left to pay the rest
+  protected: scaled(50000),
+  recovery: 0.5
 };
 
 // News stories told in four parts (see services/storyService.js)
 const STORIES = {
   atOnce: 3,
   // Time between the parts of a story: a day, or STORY_BEAT_MS to try it out faster
-  beatMs: Number(process.env.STORY_BEAT_MS) || 24 * 60 * 60 * 1000
+  beatMs: Number(process.env.STORY_BEAT_MS) || 24 * 60 * 60 * 1000,
+  // At most one story about a bank in this many parts'-worth of time
+  bankEvery: 7
 };
 
 const MARKET = {

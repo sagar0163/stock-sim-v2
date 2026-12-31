@@ -156,7 +156,7 @@ class MarketSimulator {
     await lifecycle.maybeRun();
     await growth.maybeRun();
     await bots.maybeRun();
-    await stories.maybeRun((news) => this.publishStory(news));
+    await stories.maybeRun((news) => this.publishStory(news)).catch((error) => console.error('Error telling a story:', error));
     await loans.maybeRun();
     await orders.run();
 
@@ -189,16 +189,16 @@ class MarketSimulator {
     return this.createEvent({
       title, description, source: 'story',
       type: 'neutral',
-      sectors: moves.map((m) => m.sector),
-      moves: moved.map((m) => ({ sector: m.sector, percent: Math.round(m.percent * 100) / 100 })),
-      impact: Math.round(size * 100) / 100,
+      sectors: moves.some((m) => m.symbol) ? ['Finance'] : moves.map((m) => m.sector),
+      moves: moved.map((m) => ({ ...m, percent: Math.round(m.percent * 100) / 100 })),
+      impact: Math.max(-20, Math.min(20, Math.round(size * 100) / 100)),
       durationMs: 60 * 60 * 1000
     });
   }
 
   async createEvent({ title, description, type, sectors, impact, moves, durationMs, source = 'admin' }) {
     // Without separate moves, every named sector moves by the same amount
-    const percents = new Map((moves || sectors.map((sector) => ({ sector, percent: impact }))).map((m) => [m.sector, m.percent]));
+    const percents = new Map((moves || sectors.map((sector) => ({ sector, percent: impact }))).map((m) => [m.symbol || m.sector, m.percent]));
     const event = await exclusive(async () => {
       const news = new MarketEvent({
         title, description, type, sectors, impact, moves, source,
@@ -208,16 +208,23 @@ class MarketSimulator {
 
       if (this.mode === 'simulated' && [...percents.values()].some(Boolean)) {
         const date = pricing.dayKey();
-        const stocks = await Stock.find({ sector: { $in: [...percents.keys()] } }, PRICE_FIELDS).lean();
+        const names = [...percents.keys()];
+        const stocks = await Stock.find({ $or: [{ sector: { $in: names } }, { symbol: { $in: names } }] }, PRICE_FIELDS).lean();
         const updates = stocks
           // News cannot move a price that has stopped for the day, or move one past the limit
-          .filter((stock) => !pricing.isHalted(stock, date))
+          .filter((stock) => percents.has(stock.symbol) || !pricing.isHalted(stock, date))
           .map((stock) => {
             const dayOpen = pricing.openOf(stock, date);
             const { upper, lower } = pricing.limits(dayOpen);
             const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-            const moved = Math.max(lower, Math.min(upper, mid * (1 + percents.get(stock.sector) / 100)));
-            return priceUpdate(stock, Math.max(0.01, moved), dayOpen, date);
+            // News about one company is not held back by the daily limit, or the rest of it would
+            // be there for the taking. Its day then counts from the new price.
+            const own = percents.has(stock.symbol);
+            const wanted = mid * (1 + percents.get(own ? stock.symbol : stock.sector) / 100);
+            const moved = own ? wanted : Math.max(lower, Math.min(upper, wanted));
+            const price = Math.max(0.01, moved);
+            const beyond = own && (price >= upper || price <= lower);
+            return priceUpdate(stock, price, beyond ? pricing.priceOf(price) : dayOpen, date);
           });
         if (updates.length) await Stock.bulkWrite(updates);
       }

@@ -12,7 +12,11 @@ const bankSchema = new mongoose.Schema({
   loanMargin: { type: Number, required: true },
   // The most it lends, as a share of the value of the shares pledged
   lendsUpTo: { type: Number, required: true },
-  openedAt: { type: Date, default: Date.now }
+  openedAt: { type: Date, default: Date.now },
+  failedAt: Date,
+  // What it has borrowed from the central bank to pay savers, in cents, and the day interest was last added
+  owed: { type: Number, default: 0 },
+  owedDay: String
 }, { versionKey: false });
 
 module.exports = mongoose.model('Bank', bankSchema);
