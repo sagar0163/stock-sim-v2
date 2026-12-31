@@ -262,6 +262,7 @@ const checkMargin = async (userId, now = new Date()) => {
 // Called for every tick of the market
 const maybeRun = async () => {
   await banks.settle().catch((error) => console.error('Error settling the banks:', error.message));
+  await banks.reprice().catch((error) => console.error('Error setting bank rates:', error.message));
   const users = await User.find(
     { $or: [{ 'loan.bank': { $exists: true } }, { 'savings.0': { $exists: true } }] },
     'loan.bank loan.day savings.day'

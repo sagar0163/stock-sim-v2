@@ -149,6 +149,45 @@ const settle = (today = pricing.dayKey()) => exclusive(() => mongoose.connection
   }
 }));
 
+// How far a bank may move a margin from where it started, and by how much in a day
+const REPRICE = { step: 0.25, range: 1 };
+
+// Once a day the banks compete. One with less than an average share of customers' money
+// (saved and lent) offers better rates to win it; one with more takes a little more profit.
+// One that has lent out most of what it has asks more of borrowers and pays more for savings.
+const reprice = (today = pricing.dayKey()) => exclusive(async () => {
+  const banks = await Bank.find({ failedAt: null });
+  if (!banks.some((b) => b.repricedDay !== today)) return 0;
+  const users = await User.find({ $or: [{ 'savings.0': { $exists: true } }, { 'loan.bank': { $exists: true } }] }, 'savings loan').lean();
+  const books = new Map(banks.map((b) => [b._id, { saved: 0, lent: 0 }]));
+  for (const user of users) {
+    for (const s of user.savings || []) if (books.has(s.bank)) books.get(s.bank).saved += s.cents;
+    if (user.loan && books.has(user.loan.bank)) books.get(user.loan.bank).lent += user.loan.cents;
+  }
+  const business = (b) => books.get(b._id).saved + books.get(b._id).lent;
+  const average = banks.reduce((sum, b) => sum + business(b), 0) / banks.length;
+
+  let moved = 0;
+  for (const bank of banks) {
+    if (bank.repricedDay === today) continue;
+    const base = COMMERCIAL_BANKS.find((c) => c._id === bank._id);
+    const { lent } = books.get(bank._id);
+    const stretched = lent > 0 && lent > await cashOf(bank._id);
+    // A margin going down means a higher savings rate, or a cheaper loan
+    const lean = business(bank) < average ? -1 : business(bank) > average ? 1 : 0;
+    const shift = (margin, start, way) => Math.max(0.25, start - REPRICE.range,
+      Math.min(start + REPRICE.range, margin + way * REPRICE.step));
+    if (base) {
+      bank.loanMargin = shift(bank.loanMargin, base.loanMargin, stretched ? 1 : lean);
+      bank.depositMargin = shift(bank.depositMargin, base.depositMargin, stretched ? -1 : lean);
+    }
+    bank.repricedDay = today;
+    await bank.save();
+    moved++;
+  }
+  return moved;
+});
+
 // What each bank offers at the present policy rate
 const offers = async () => {
   const [banks, accounts, { rate }] = await Promise.all([
@@ -169,4 +208,4 @@ const offers = async () => {
   }));
 };
 
-module.exports = { open, offers, accountOf, lose, fail, cover, settle };
+module.exports = { open, offers, accountOf, lose, fail, cover, settle, reprice };

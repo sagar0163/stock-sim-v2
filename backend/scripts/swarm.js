@@ -92,16 +92,23 @@ const act = (action) => async (bot, what, route, body) => {
 };
 const bank = async (bot, action, body) => act(action)(bot, action, `/bank/${action}`, body);
 
+// Most customers go to the best rate, and some go anywhere, so that banks have to compete
+const best = (banks, worth) => (Math.random() < 0.7 ? [...banks].sort((a, b) => worth(b) - worth(a))[0] : pick(banks));
+
 const STYLES = {
   // Buys and keeps
-  holder: async (bot) => (Math.random() < 0.85 ? buy(bot, pick, 0.15) : sell(bot)),
+  holder: async (bot) => {
+    const mine = await holdings(bot);
+    if (mine?.balance < 20 || Math.random() < 0.15) return sell(bot);
+    return buy(bot, pick, 0.15);
+  },
 
   // Buys what is rising, drops what is falling
   momentum: async (bot) => {
     if (Math.random() < 0.6) {
       return buy(bot, (list) => pick([...list].sort((a, b) => b.changePercent - a.changePercent).slice(0, 5)));
     }
-    return sell(bot, (item) => item.dayChangePercent < 0);
+    return sell(bot, (item) => item.pnlPercent < -2 || item.dayChangePercent < 0);
   },
 
   // Trades on the headlines
@@ -112,6 +119,29 @@ const STYLES = {
     return buy(bot, (list) => pick(list.filter((s) => news.sectors.includes(s.sector))) || pick(list));
   },
 
+  // Owns a little of everything and never sells
+  index: async (bot) => {
+    const mine = await holdings(bot);
+    if (!mine || mine.balance < 3) return;
+    const owned = new Set(mine.portfolio.map((p) => p.symbol));
+    const stock = pick((await stocks(bot)).filter((s) => !s.halted && !owned.has(s.symbol)));
+    if (stock) await trade(bot, 'buy', stock.symbol, shares(Math.min(5, mine.balance) / stock.price));
+  },
+
+  // Collects dividends: holds the sectors that pay most
+  dividend: async (bot) => {
+    const mine = await holdings(bot);
+    if (!mine || mine.balance < 5) return;
+    return buy(bot, (list) => pick(list.filter((s) => ['Finance', 'Energy', 'Telecom', 'Utilities'].includes(s.sector))), 0.2);
+  },
+
+  // Buys what has fallen most, and takes its gains
+  contrarian: async (bot) => {
+    const mine = await holdings(bot);
+    if (mine?.portfolio.some((p) => p.pnlPercent > 1)) return sell(bot, (item) => item.pnlPercent > 1);
+    if (mine?.balance >= 10) return buy(bot, (list) => pick([...list].sort((a, b) => a.changePercent - b.changePercent).slice(0, 5)), 0.2);
+  },
+
   // Keeps money in the banks
   saver: async (bot) => {
     const [offers, mine] = [await call(bot, 'GET', '/bank'), await call(bot, 'GET', '/bank/me')];
@@ -120,7 +150,7 @@ const STYLES = {
       const held = pick(mine.savings);
       return bank(bot, 'withdraw', { bank: held.bank, amount: Math.max(0.01, Math.floor(held.amount * 50) / 100) });
     }
-    if (mine.cash > 1) await bank(bot, 'deposit', { bank: pick(offers.banks).id, amount: Math.floor(mine.cash * 25) / 100 });
+    if (mine.cash > 1) await bank(bot, 'deposit', { bank: best(offers.banks, (b) => b.depositRate).id, amount: Math.floor(mine.cash * 25) / 100 });
   },
 
   // Buys shares, then borrows against them
@@ -130,7 +160,7 @@ const STYLES = {
     if (mine.loan) {
       return mine.cash >= 1 ? bank(bot, 'repay', { amount: Math.floor(Math.min(mine.cash, mine.loan.debt) * 100) / 100 }) : sell(bot);
     }
-    const lender = pick(offers.banks);
+    const lender = best(offers.banks, (b) => -b.loanRate);
     // A bank does not lend against its own shares
     const item = pick(own.portfolio.filter((p) => p.symbol !== lender.symbol));
     if (!item || item.currentValue < 4) return buy(bot, pick, 0.5);
@@ -142,7 +172,7 @@ const STYLES = {
   planner: async (bot) => {
     const orders = await call(bot, 'GET', '/orders');
     if (!orders) return;
-    if (orders.open.length > 4) {
+    if (orders.open.length > 8) {
       if (await call(bot, 'DELETE', `/orders/${orders.open[0]._id}`)) count(tally.done, 'cancel');
       return;
     }
@@ -156,7 +186,7 @@ const STYLES = {
     }
     const stock = pick(await stocks(bot));
     if (stock && mine && mine.balance > 1) {
-      const price = Math.round(stock.price * 99) / 100;
+      const price = Math.round(stock.price * between(99.6, 100.6)) / 100;
       return act('limit order')(bot, 'order', '/orders', {
         symbol: stock.symbol, side: 'buy', type: 'limit', quantity: shares((mine.balance * 0.2) / price), price
       });

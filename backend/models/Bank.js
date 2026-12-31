@@ -16,7 +16,9 @@ const bankSchema = new mongoose.Schema({
   failedAt: Date,
   // What it has borrowed from the central bank to pay savers, in cents, and the day interest was last added
   owed: { type: Number, default: 0 },
-  owedDay: String
+  owedDay: String,
+  // The day its margins were last set
+  repricedDay: String
 }, { versionKey: false });
 
 module.exports = mongoose.model('Bank', bankSchema);
