@@ -77,6 +77,18 @@ const BOTS = {
   vaultKeeps: scaled(20000000)
 };
 
+// The central bank's rules (see services/policyService.js). Rates are percent a year.
+const CENTRAL_BANK = {
+  startRate: 6,
+  step: 0.25,
+  minRate: 2,
+  maxRate: 12,
+  // Banks borrow from the central bank this far above the policy rate
+  lendingMargin: 1,
+  // Share of deposits a commercial bank must keep as cash
+  reservePercent: 10
+};
+
 // News stories told in four parts (see services/storyService.js)
 const STORIES = {
   atOnce: 3,
@@ -139,6 +151,7 @@ module.exports = {
   ECONOMY,
   MARKET,
   STORIES,
+  CENTRAL_BANK,
   GROWTH,
   RECHARGE,
   BOTS,

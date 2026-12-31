@@ -4,6 +4,7 @@ const MarketEvent = require('../models/MarketEvent');
 const Stock = require('../models/Stock');
 const marketSimulator = require('../services/marketSimulator');
 const economy = require('../services/economyService');
+const policy = require('../services/policyService');
 const pricing = require('../services/pricing');
 const growth = require('../services/growthService');
 const { auth, requireAdmin } = require('../middleware/auth');
@@ -24,6 +25,11 @@ router.get('/status', (req, res) => {
     startingBalance: STARTING_BALANCE
   });
 });
+
+// The central bank's policy rate and rules
+router.get('/central-bank', asyncHandler(async (req, res) => {
+  res.json(await policy.status());
+}));
 
 // Where the money is
 router.get('/economy', asyncHandler(async (req, res) => {

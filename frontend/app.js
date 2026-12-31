@@ -372,7 +372,11 @@ createApp({
     // ---------- leaderboard, awards, news ----------
     const ranks = reactive({ period: 'all', entries: [], players: 0, mine: null });
     const economy = ref(null);
-    const loadEconomy = () => run('economy', async () => { economy.value = await api('/market/economy'); });
+    const centralRate = ref(null);
+    const loadEconomy = () => run('economy', async () => {
+      economy.value = await api('/market/economy');
+      centralRate.value = (await api('/market/central-bank')).policyRate;
+    });
 
     const loadRanks = (period = ranks.period) => run('ranks', async () => {
       ranks.period = period;
@@ -811,7 +815,7 @@ createApp({
       token, user, booting, view, views, go, menuOpen, connected, market, loading, toasts,
       auth, submitAuth, logout,
       filters, stockList, shownCount, sectorOptions, quotes,
-      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy,
+      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy, centralRate,
       predictions, prediction, onPredict, lean, holdOrder,
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,

@@ -81,3 +81,36 @@ describe('stories', () => {
     assert.ok(!text.includes(story.outcome) && !text.includes('outcome') && !text.includes('signal'));
   });
 });
+
+describe('the policy rate', () => {
+  before(() => t.start('policy'));
+  after(() => t.stop());
+  beforeEach(() => t.resetData());
+
+  const rate = async () => (await t.request('/api/market/central-bank')).body.policyRate;
+  const tell = async (template, outcome) => {
+    await Story.create({ template, outcome, signal: 'strong', targets: [{ sector: 'Finance', weight: 1 }], nextAt: new Date() });
+    for (let beat = 0; beat < 4; beat++) await stories.advance(publish, later(beat));
+  };
+
+  it('changes only when a rates story ends, by one step', async () => {
+    assert.equal(await rate(), 6);
+    await Story.create({ template: 'rates-up', outcome: 'confirmed', signal: 'strong', targets: [{ sector: 'Finance', weight: 1 }], nextAt: new Date() });
+    for (let beat = 0; beat < 3; beat++) await stories.advance(publish, later(beat));
+    assert.equal(await rate(), 6);
+    await stories.advance(publish, later(3));
+    assert.equal(await rate(), 6.25);
+    await tell('rates-down', 'partly');
+    assert.equal(await rate(), 6);
+    await tell('rates-down', 'fizzled');
+    assert.equal(await rate(), 6);
+  });
+
+  it('stays within its limits', async () => {
+    const policy = require('../services/policyService');
+    for (let i = 0; i < 40; i++) await policy.step(1);
+    assert.equal(await rate(), 12);
+    for (let i = 0; i < 60; i++) await policy.step(-1);
+    assert.equal(await rate(), 2);
+  });
+});
