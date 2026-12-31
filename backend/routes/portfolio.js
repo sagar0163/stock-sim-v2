@@ -40,13 +40,18 @@ const describeHolding = (item, stock) => {
 // Get user's portfolio
 router.get('/', auth, asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id).lean();
-  const prices = await valuation.loadPrices(user.portfolio.map((p) => p.symbol));
+  const [prices, putIn] = await Promise.all([
+    valuation.loadPrices(user.portfolio.map((p) => p.symbol)),
+    // Money bought in the shop was put in, not earned
+    recharge.putIn(user)
+  ]);
 
   const portfolio = user.portfolio.map((item) => describeHolding(item, prices.get(item.symbol)));
   const totalValue = valuation.totalValue(user, prices);
-  const baseline = await valuation.todaysBaseline(user._id, totalValue);
-  // Money bought in the shop was put in, not earned
-  const putIn = await recharge.putIn(user);
+  const [baseline, comparison] = await Promise.all([
+    valuation.todaysBaseline(user._id, totalValue),
+    benchmark.compare(user._id, totalValue)
+  ]);
   const totalPnL = roundMoney(totalValue - putIn);
   const dailyPnL = roundMoney(totalValue - baseline);
 
@@ -69,7 +74,7 @@ router.get('/', auth, asyncHandler(async (req, res) => {
     canReset: totalValue < RESET_THRESHOLD && !wait,
     nextResetAt: wait,
     positionLimit: pricing.isLive() ? null : ECONOMY.positionLimit,
-    comparison: await benchmark.compare(user._id, totalValue)
+    comparison
   });
 }));
 
@@ -91,7 +96,6 @@ const trade = (side) => asyncHandler(async (req, res) => {
   const worstTotal = worstTotalOf(req.body.worstTotal);
 
   const { transaction, balance } = await executeTrade(req.user.id, { symbol, side, quantity, requestId, worstTotal });
-  valuation.clearCache();
 
   res.json({
     message: side === 'buy' ? 'Purchase successful' : 'Sale successful',

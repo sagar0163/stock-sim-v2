@@ -136,7 +136,8 @@ const mine = (userId) => Recharge.find({ userId }).sort({ createdAt: -1 }).limit
 const deposits = async (users) => {
   const since = new Map(users.map((u) => [String(u._id), u.lastResetAt || 0]));
   const rows = await Recharge.find(
-    { status: { $in: ['paid', 'refunded'] }, paidAt: { $exists: true } },
+    // Only these players' purchases: with an index this does not read everyone's
+    { userId: { $in: users.map((u) => u._id) }, status: { $in: ['paid', 'refunded'] }, paidAt: { $exists: true } },
     'userId gameCents paidAt clawedCents'
   ).lean();
   const totals = new Map();

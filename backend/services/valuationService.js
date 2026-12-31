@@ -66,8 +66,15 @@ const todaysBaseline = async (userId, value) => {
   return snapshot.value;
 };
 
+// The day everyone's opening value was last filled in. New players get theirs on signing up,
+// and the server also records on a timer, so the rankings need not look every time.
+let recorded = null;
+
 const computeStandings = async () => {
-  await recordSnapshots();
+  if (recorded !== dayKey()) {
+    await recordSnapshots();
+    recorded = dayKey();
+  }
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
     User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan resets createdAt lastResetAt lessonCents').lean(),
@@ -123,11 +130,19 @@ const getStandings = () => {
 const clearCache = () => { cache = null; };
 
 // Every table ranks by the percentage gained on the money put in, which includes any bought in the shop
-const rank = (standings, period) => [...standings]
-  .sort((a, b) => (b.periods[period].pnlPercent - a.periods[period].pnlPercent)
-    || b.portfolioValue - a.portfolioValue
-    || a.memberSince - b.memberSince)
-  .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));
+const ranked = new WeakMap();
+
+// Sorted once for each set of standings, however many players ask
+const rank = (standings, period) => {
+  if (!ranked.has(standings)) ranked.set(standings, {});
+  const done = ranked.get(standings);
+  done[period] ||= [...standings]
+    .sort((a, b) => (b.periods[period].pnlPercent - a.periods[period].pnlPercent)
+      || b.portfolioValue - a.portfolioValue
+      || a.memberSince - b.memberSince)
+    .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));
+  return done[period];
+};
 
 module.exports = {
   getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue, sellValue,
