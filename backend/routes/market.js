@@ -9,7 +9,7 @@ const banks = require('../services/bankService');
 const pricing = require('../services/pricing');
 const growth = require('../services/growthService');
 const { auth, requireAdmin } = require('../middleware/auth');
-const { SECTORS, MARKET, STARTING_BALANCE, GROWTH } = require('../config/game');
+const { SECTORS, MARKET, STARTING_BALANCE, GROWTH, GAME_YEAR_DAYS } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney } = require('../utils/money');
 const validate = require('../utils/validate');
@@ -23,7 +23,7 @@ const running = () => ({ active: true, endTime: { $gt: new Date() } });
 router.get('/status', (req, res) => {
   res.json({
     mode: marketSimulator.mode, tickMs: MARKET.tickMs, sectors: SECTORS, costs: pricing.costs(),
-    startingBalance: STARTING_BALANCE
+    startingBalance: STARTING_BALANCE, gameYearDays: GAME_YEAR_DAYS
   });
 });
 

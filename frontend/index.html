@@ -100,6 +100,12 @@
 
           <p v-if="portfolio && !holdings.length" class="hint"><strong>Make your first trade:</strong> pick a company on the floor, then hold Buy and let go when the amount looks right.</p>
 
+          <button v-if="lessons.data?.lesson" class="wire" @click="go('awards')">
+            <span class="tag">Lesson</span>
+            <span>{{ lessons.data.lesson.question }}</span>
+            <small class="muted">answer to earn {{ money(lessons.data.pay) }}</small>
+          </button>
+
           <div class="arena">
             <div class="floor-area card">
               <floor-map v-if="mapStocks.length" :stocks="mapStocks" :selected="stage.symbol" :shares="mapShares" :wave="wave" @select="focus" @open="openStage"></floor-map>
@@ -358,8 +364,8 @@
               <div><dt>Held by the bank</dt><dd>{{ money(economy.heldByBank) }}</dd></div>
               <div><dt>Held by the market maker</dt><dd>{{ money(economy.heldByMarketMaker) }}</dd></div>
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
-              <div><dt>Money supply grows</dt><dd>{{ economy.growthPercent }}% a year</dd></div>
-              <div v-if="centralRate !== null"><dt>Central bank rate</dt><dd>{{ centralRate }}% a year</dd></div>
+              <div><dt>Money supply grows</dt><dd>{{ economy.growthPercent }}% a game year</dd></div>
+              <div v-if="centralRate !== null"><dt>Central bank rate</dt><dd>{{ centralRate }}% a game year</dd></div>
               <div><dt>Fees returned to the bank</dt><dd>{{ money(economy.feesCollected) }}</dd></div>
             </dl>
             <small class="muted">The central bank holds all the money that is not with players or the market maker. A trade only moves it between accounts. <term name="maker">What is the market maker?</term></small>
@@ -410,12 +416,12 @@
         <!-- Banks -->
         <section v-if="view === 'bank'">
           <h2>Banks</h2>
-          <p class="muted">Save to earn interest, or borrow against shares you hold. Banks compete, so compare their rates.</p>
+          <p class="muted">Save to earn interest, or borrow against shares you hold. Banks compete, so compare their rates. Rates are for a game year, which is {{ market.gameYearDays }} days.</p>
           <p v-if="!bank.banks.length && !loading.bank" class="empty muted">No bank has opened yet.</p>
           <ul class="banks">
             <li class="card" v-for="b in bank.banks" :key="b.id">
               <span><strong>{{ b.name }}</strong> <small class="muted">{{ b.symbol }} · {{ b.style }}</small></span>
-              <small>Saving {{ b.depositRate }}% · Borrowing {{ b.loanRate }}% a year · lends up to {{ b.lendsUpToPercent }}%</small>
+              <small>Saving {{ b.depositRate }}% · Borrowing {{ b.loanRate }}% a game year · lends up to {{ b.lendsUpToPercent }}%</small>
               <small v-if="savedAt(b.id)">You have saved {{ money(savedAt(b.id)) }}</small>
             </li>
           </ul>
@@ -557,12 +563,13 @@
     <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="trade.symbol = null" @click.self="closeTrade">
       <div v-if="selected" class="trade-body">
         <div class="line">
-          <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small><small v-if="trade.dividend" class="muted"> · Dividend {{ trade.dividend.yearlyPercent }}% a game year, next {{ trade.dividend.nextDate }}. The price drops by the same amount that day.</small></div>
+          <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small></div>
           <div class="line">
             <button class="star static" :class="{ on: watchSymbols.has(selected.symbol) }" :aria-pressed="watchSymbols.has(selected.symbol)" aria-label="Watch this stock" @click="toggleWatch(selected.symbol)">★</button>
             <button class="icon-btn" aria-label="Close" @click="closeTrade">✕</button>
           </div>
         </div>
+        <p v-if="trade.dividend" class="muted">Pays a dividend of {{ trade.dividend.yearlyPercent }}% a game year ({{ market.gameYearDays }} days), a quarter of it next on {{ trade.dividend.nextDate }}. The price drops by the same amount that day.</p>
         <div><span class="big">{{ money(selected.price) }}</span> <span :class="trend(selected.changePercent)">{{ arrow(selected.changePercent) }} {{ signedPercent(selected.changePercent) }} today</span></div>
         <div class="tabs ranges" role="group" aria-label="Chart period">
           <button v-for="[days, label] in [[0, '30 min'], [30, '1 month'], [90, '3 months'], [365, '1 year']]" :key="days" :class="{ active: trade.days === days }" :aria-pressed="trade.days === days" @click="trade.days = days">{{ label }}</button>
