@@ -186,7 +186,7 @@ realizedPnl includes shares written off when a company fails
 ```
 GET /api/leaderboard?period=all|weekly|daily
 Response: { period, players, leaderboard: [{ rank, userId, username, portfolioValue, pnl, pnlPercent, holdings, resets }] }
-all ranks by total value; weekly and daily rank by percentage gained. Updated at most every 10 seconds unless someone trades.
+All periods rank by percentage gained; money bought in the shop is not a gain. Updated at most every 10 seconds unless someone trades.
 ```
 
 #### Get My Rank

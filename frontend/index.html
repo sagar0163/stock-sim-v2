@@ -332,7 +332,7 @@
           <div class="tabs" role="group" aria-label="Period">
             <button v-for="[id, label] in [['all', 'All time'], ['weekly', 'This week'], ['daily', 'Today']]" :key="id" :class="{ active: ranks.period === id }" :aria-pressed="ranks.period === id" @click="loadRanks(id)">{{ label }}</button>
           </div>
-          <p class="muted">{{ ranks.period === 'all' ? 'Ranked by total value.' : 'Ranked by percentage gained in the period (UTC).' }}</p>
+          <p class="muted">{{ ranks.period === 'all' ? 'Ranked by percentage gained since starting. Money bought in the shop does not count as a gain.' : 'Ranked by percentage gained in the period (UTC).' }}</p>
           <div v-if="ranks.mine" class="card mine">You are <strong>#{{ ranks.mine.rank }}</strong> of {{ ranks.players }} · {{ money(ranks.mine.portfolioValue) }} · <span :class="trend(ranks.mine.pnl)">{{ signedPercent(ranks.mine.pnlPercent) }}</span></div>
           <div v-if="ranks.entries.length" class="table-wrap card">
             <table>
