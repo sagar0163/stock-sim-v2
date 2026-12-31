@@ -19,6 +19,11 @@ const DIVIDENDS = {
   bySector: { Technology: 1, Entertainment: 1, Finance: 4, Energy: 4, Utilities: 4, Telecom: 5 }
 };
 
+// What a right answer to the day's lesson pays, from the central bank's vault, and the level
+// below which the vault stops paying
+const LESSON_PAY = scaled(5000);
+const LESSON_VAULT_KEEPS = scaled(20000000);
+
 const MAX_ORDER_QUANTITY = 1000000;
 // Shares can be split into thousandths
 const MIN_ORDER_QUANTITY = 0.001;
@@ -197,6 +202,8 @@ module.exports = {
   SCALE,
   GAME_YEAR_DAYS,
   DIVIDENDS,
+  LESSON_PAY,
+  LESSON_VAULT_KEEPS,
   STARTING_BALANCE,
   RESET_THRESHOLD,
   MAX_ORDER_QUANTITY,

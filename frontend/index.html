@@ -383,6 +383,19 @@
         <section v-if="view === 'awards'">
           <h2>Awards</h2>
           <p class="muted">{{ earnedCount }} of {{ awards.length }} earned</p>
+          <div v-if="lessons.data" class="card versus">
+            <h3>Learn and earn</h3>
+            <p class="muted">A right answer pays {{ money(lessons.data.pay) }} from the central bank. One try a day. {{ lessons.data.done }} of {{ lessons.data.total }} done.</p>
+            <p v-if="lessons.data.locked === 'trade'">Make your first trade to unlock the lessons.</p>
+            <p v-else-if="lessons.data.done === lessons.data.total">You have done them all.</p>
+            <template v-else-if="lessons.data.lesson">
+              <strong>{{ lessons.data.lesson.title }}</strong>
+              <p>{{ lessons.data.lesson.question }}</p>
+              <p v-for="(option, n) in lessons.data.lesson.options" :key="n"><button type="button" class="btn" :disabled="lessons.busy" @click="answerLesson(n)">{{ option }}</button></p>
+            </template>
+            <p v-else-if="!lessons.result">Come back tomorrow for the next one.</p>
+            <p v-if="lessons.result" role="status">{{ lessons.result.correct ? 'Right. ' + (lessons.result.paid ? 'You earned ' + money(lessons.result.paid) + '. ' : '') + lessons.result.why : 'Not this time. Try again tomorrow.' }}</p>
+          </div>
           <div class="grid">
             <article v-for="a in awards" :key="a.id" class="card award" :class="{ locked: !a.earnedAt }">
               <div class="icon" aria-hidden="true">{{ a.icon }}</div>

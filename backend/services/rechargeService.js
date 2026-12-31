@@ -144,6 +144,10 @@ const deposits = async (users) => {
     const id = String(r.userId);
     if (r.paidAt >= (since.get(id) ?? 0)) totals.set(id, (totals.get(id) || 0) + r.gameCents - r.clawedCents);
   }
+  // Lesson pay is money put in as well
+  for (const u of users) {
+    if (u.lessonCents) totals.set(String(u._id), (totals.get(String(u._id)) || 0) + u.lessonCents);
+  }
   return totals;
 };
 

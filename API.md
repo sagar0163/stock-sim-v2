@@ -362,3 +362,7 @@ Status codes:
 - 413 - Request body too large
 - 429 - Too many requests
 - 500 - Server error
+
+## Lessons
+
+`GET /api/lessons` (player) gives the next question. `POST /api/lessons/answer` with `{ lesson, choice }` answers it: one try a day, after a first trade.

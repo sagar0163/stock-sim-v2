@@ -70,7 +70,7 @@ const computeStandings = async () => {
   await recordSnapshots();
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan resets createdAt lastResetAt').lean(),
+    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan resets createdAt lastResetAt lessonCents').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);
