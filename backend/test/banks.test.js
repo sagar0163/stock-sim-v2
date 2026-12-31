@@ -54,3 +54,27 @@ describe('commercial banks', () => {
     assert.equal(await banks.open(), 0);
   });
 });
+
+describe('banks competing', () => {
+  before(() => t.start('repricing'));
+  after(() => t.stop());
+
+  it('lets a bank with less business offer more, once a day and within its range', async () => {
+    const banks = require('../services/bankService');
+    const Bank = require('../models/Bank');
+    await banks.open();
+    const player = await t.register();
+    await t.request('/api/bank/deposit', { method: 'POST', token: player.token, body: { bank: 'harbour', amount: 1000 } });
+    const margins = async (id) => (await Bank.findById(id).lean()).depositMargin;
+    const [busy, quiet] = [await margins('harbour'), await margins('meridian')];
+
+    assert.ok(await banks.reprice('2030-01-01') > 0);
+    assert.equal(await banks.reprice('2030-01-01'), 0);
+    assert.equal(await margins('harbour'), busy + 0.25);
+    assert.equal(await margins('meridian'), quiet - 0.25);
+
+    for (let day = 2; day < 12; day++) await banks.reprice(`2030-01-${String(day).padStart(2, '0')}`);
+    assert.equal(await margins('harbour'), busy + 1);
+    assert.equal(await margins('meridian'), Math.max(0.25, quiet - 1));
+  });
+});
