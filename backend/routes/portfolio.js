@@ -55,6 +55,8 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   res.json({
     portfolio,
     balance: fromCents(user.cash),
+    savings: fromCents((user.savings || []).reduce((sum, s) => sum + s.cents, 0)),
+    debt: fromCents(user.loan?.cents || 0),
     totalValue,
     totalInvested: roundMoney(portfolio.reduce((sum, p) => sum + p.invested, 0)),
     totalPnL,

@@ -6,6 +6,7 @@ const Snapshot = require('../models/Snapshot');
 const Benchmark = require('../models/Benchmark');
 const Order = require('../models/Order');
 const ledger = require('./ledger');
+const loans = require('./loanService');
 const economy = require('./economyService');
 const valuation = require('./valuationService');
 const { review, fill, loadStock } = require('./tradeService');
@@ -34,6 +35,8 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
   if (wait) {
     throw new HttpError(403, `You can start again once a week. Next: ${wait.toISOString().slice(0, 10)}`);
   }
+
+  await loans.close(user, session);
 
   for (const { symbol, quantity } of [...user.portfolio]) {
     const stock = await loadStock(symbol, session);

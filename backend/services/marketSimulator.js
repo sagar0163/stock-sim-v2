@@ -3,6 +3,7 @@ const MarketEvent = require('../models/MarketEvent');
 const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
 const stories = require('./storyService');
+const loans = require('./loanService');
 const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
@@ -156,6 +157,7 @@ class MarketSimulator {
     await growth.maybeRun();
     await bots.maybeRun();
     await stories.maybeRun((news) => this.publishStory(news));
+    await loans.maybeRun();
     await orders.run();
 
     await this.broadcast();

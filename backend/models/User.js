@@ -40,6 +40,15 @@ const userSchema = new mongoose.Schema({
     default: 0
   },
   portfolio: [portfolioItemSchema],
+  // Money saved with commercial banks. `settled` is what was there a day ago and earns interest.
+  savings: [{ _id: false, bank: String, cents: Number, settled: Number, carry: { type: Number, default: 0 }, day: String }],
+  // At most one loan: what is owed, and the shares pledged against it
+  loan: {
+    type: new mongoose.Schema({
+      bank: String, symbol: String, quantity: Number, cents: Number,
+      carry: { type: Number, default: 0 }, day: String, warnedAt: Date
+    }, { _id: false })
+  },
   watchlist: [{
     type: String
   }],

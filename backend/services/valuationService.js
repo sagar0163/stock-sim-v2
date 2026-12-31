@@ -26,10 +26,10 @@ const loadPrices = async (symbols) => {
 // What a holding would fetch if sold to the market maker now, in cents
 const sellValue = (item, stock) => (stock ? pricing.quote(stock, 'sell', item.quantity).total : item.cost);
 
-// Cash plus what every holding would fetch now, in dollars
+// Cash, savings and what every holding would fetch now, less any debt, in dollars
 const totalValue = (user, prices) => fromCents(user.portfolio.reduce(
   (sum, item) => sum + sellValue(item, prices.get(item.symbol)),
-  user.cash
+  user.cash + (user.savings || []).reduce((sum, s) => sum + s.cents, 0) - (user.loan?.cents || 0)
 ));
 
 // The value a player had when the period began. New players began with the starting cash.
@@ -43,7 +43,7 @@ const baselineFor = (snapshots, userId, fromKey) => {
 const recordSnapshots = async () => {
   const date = dayKey();
   const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
-  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio').lean()).filter((u) => !have.has(String(u._id)));
+  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio savings loan').lean()).filter((u) => !have.has(String(u._id)));
   if (!users.length) return 0;
 
   const prices = await loadPrices();
@@ -70,7 +70,7 @@ const computeStandings = async () => {
   await recordSnapshots();
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio resets createdAt lastResetAt').lean(),
+    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan resets createdAt lastResetAt').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);

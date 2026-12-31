@@ -52,6 +52,14 @@ const quantity = (value) => {
   return value;
 };
 
+// An amount of money in dollars and cents
+const amount = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.01 || value > 1e9 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
+    fail('Enter an amount in dollars and cents');
+  }
+  return value;
+};
+
 const integer = (value, name, { min, max, fallback }) => {
   if (value === undefined || value === '') return fallback;
   const number = Number(value);
@@ -82,6 +90,6 @@ const objectId = (value) => {
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 module.exports = {
-  fail, text, optionalText, username, email, newPassword, symbol, quantity,
+  fail, text, optionalText, username, email, newPassword, symbol, quantity, amount,
   integer, oneOf, date, objectId, escapeRegex
 };

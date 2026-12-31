@@ -162,6 +162,7 @@ const summary = async () => {
     moneyInCirculation: fromCents(-account('supply').cents - account('bank').cents),
     heldByBank: fromCents(account('bank').cents),
     heldByPlayers: fromCents(players.cash || 0),
+    heldByCommercialBanks: fromCents(accounts.filter((a) => a._id.startsWith('lender:')).reduce((sum, a) => sum + a.cents, 0)),
     heldByMarketMaker: fromCents(account('maker').cents),
     feesCollected: fromCents(account('bank').fees),
     players: players.count || 0,

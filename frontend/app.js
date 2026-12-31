@@ -102,6 +102,7 @@ const VIEWS = [
   { id: 'history', label: 'History', icon: '☰' },
   { id: 'news', label: 'News', icon: '✉' },
   { id: 'awards', label: 'Awards', icon: '✪' },
+  { id: 'bank', label: 'Banks', icon: '⌂' },
   { id: 'shop', label: 'Shop', icon: '＄' },
   { id: 'admin', label: 'Admin', icon: '⚙', admin: true }
 ];
@@ -403,6 +404,25 @@ createApp({
     });
 
     const news = ref([]);
+    // ---------- banks: saving and borrowing ----------
+    const bank = reactive({ banks: [], limits: null, mine: null, chosen: '', save: null, borrow: null, pledge: '', quantity: null, repay: null, problem: '', busy: false });
+    const loadBank = () => run('bank', async () => {
+      const [list, mine] = await Promise.all([api('/bank'), api('/bank/me'), loadPortfolio()]);
+      Object.assign(bank, { banks: list.banks, limits: list.loanLimits, mine });
+      if (!list.banks.some((b) => b.id === bank.chosen)) bank.chosen = list.banks[0]?.id || '';
+    });
+    const bankName = (id) => bank.banks.find((b) => b.id === id)?.name || id;
+    const savedAt = (id) => bank.mine?.savings.find((s) => s.bank === id)?.amount || 0;
+    const bankAction = async (action, body) => {
+      bank.busy = true;
+      bank.problem = '';
+      try {
+        bank.mine = await api('/bank/' + action, { method: 'POST', body });
+        Object.assign(bank, { save: null, borrow: null, quantity: null, repay: null });
+        await loadBank();
+      } catch (error) { bank.problem = error.message; } finally { bank.busy = false; }
+    };
+
     // ---------- recharge shop ----------
     const shop = reactive({ status: null, amount: 0, quote: null, mine: [], busy: false });
     const loadQuote = async () => {
@@ -725,6 +745,7 @@ createApp({
       history: () => loadHistory(),
       news: loadNews,
       awards: () => loadAwards(),
+      bank: loadBank,
       shop: loadShop,
       admin: loadNews
     };
@@ -820,7 +841,7 @@ createApp({
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
       portfolio, holdings, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
-      history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay,
+      history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
       ranks, loadRanks, awards, earnedCount, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
