@@ -142,7 +142,8 @@ const daily = async (random = Math.random) => exclusive(async () => {
     });
   }
 
-  const active = stocks.filter((s) => s.status === 'active');
+  // Banks fail by their losses, not by chance
+  const active = stocks.filter((s) => s.status === 'active' && !s.bank);
   let count = stocks.length - report.failed.length;
   for (const stock of active) {
     if (count - report.distressed.length <= settings.minCompanies) break;

@@ -33,6 +33,8 @@ const stockSchema = new mongoose.Schema({
   status: { type: String, enum: ['active', 'distressed'], default: 'active' },
   distressDays: { type: Number, default: 0 },
   listedAt: Date,
+  // Set for a commercial bank's own shares
+  bank: { type: String },
   previousPrice: {
     type: Number,
     default: 0

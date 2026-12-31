@@ -89,6 +89,21 @@ const CENTRAL_BANK = {
   reservePercent: 10
 };
 
+// The commercial banks (see services/bankService.js). Names are invented.
+const bankOf = (_id, name, symbol, style, price, depositMargin, loanMargin, lendsUpTo) => (
+  { _id, name, symbol, style, price, depositMargin, loanMargin, lendsUpTo, capital: scaled(2000000) }
+);
+const COMMERCIAL_BANKS = Object.assign([
+  bankOf('kestrel', 'Kestrel Bank', 'KSTB', 'aggressive', 48, 0.5, 5, 0.6),
+  bankOf('harbour', 'Harbour Trust', 'HRBT', 'cautious', 72, 2.5, 2, 0.35),
+  bankOf('meridian', 'Meridian Bank', 'MRDB', 'balanced', 55, 1.75, 3, 0.5),
+  bankOf('northgate', 'Northgate Bank', 'NGTB', 'balanced', 61, 2, 2.75, 0.5),
+  bankOf('pippal', 'Pippal Bank', 'PPLB', 'picky', 84, 1.75, 1.75, 0.5)
+], {
+  // No bank is opened if it would leave the vault below this
+  vaultKeeps: scaled(2000000)
+});
+
 // News stories told in four parts (see services/storyService.js)
 const STORIES = {
   atOnce: 3,
@@ -152,6 +167,7 @@ module.exports = {
   MARKET,
   STORIES,
   CENTRAL_BANK,
+  COMMERCIAL_BANKS,
   GROWTH,
   RECHARGE,
   BOTS,

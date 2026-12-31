@@ -26,6 +26,7 @@ const DailyBar = require('./models/DailyBar');
 const Account = require('./models/Account');
 const LedgerEntry = require('./models/LedgerEntry');
 const economy = require('./services/economyService');
+const banks = require('./services/bankService');
 const { ECONOMY } = require('./config/game');
 const { recordSnapshots } = require('./services/valuationService');
 
@@ -38,6 +39,7 @@ const start = async () => {
   await Promise.all([Transaction.init(), Snapshot.init(), Account.init(), LedgerEntry.init(), DailyBar.init()]);
   // Stops here if accounts from an older version have not been converted
   await economy.open();
+  await banks.open();
   await economy.check();
 
   const server = http.createServer(createApp());
@@ -57,6 +59,7 @@ const start = async () => {
   // Also lists any stocks added while the server is running
   const checkTimer = setInterval(() => {
     economy.open()
+      .then(() => banks.open())
       .then(() => economy.check())
       .catch((error) => console.error('Error checking the economy:', error));
   }, ECONOMY.checkIntervalMs);
