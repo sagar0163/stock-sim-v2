@@ -111,7 +111,8 @@ main#content { padding: 24px; max-width: 1200px; margin: 0 auto; }
 .spark.up path { stroke: var(--up); }
 .spark.down path { stroke: var(--down); }
 
-.table-wrap { padding: 0; overflow-x: auto; }
+/* Positioned, so that hidden labels in the last column scroll with the table instead of widening the page */
+.table-wrap { position: relative; padding: 0; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 td { font-family: var(--mono); font-size: .95rem; }
 td:first-child, td:nth-child(2) strong, td.actions { font-family: inherit; }
