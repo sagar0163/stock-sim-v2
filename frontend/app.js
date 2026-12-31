@@ -781,9 +781,13 @@ createApp({
         socket.on('market-event', (event) => {
           news.value = [event, ...news.value].slice(0, 20);
           if (event.impact) {
+            // In a story, sectors can move opposite ways: show the direction of the biggest move
+            const sectors = event.moves?.length
+              ? event.moves.filter((m) => (m.percent > 0) === (event.impact > 0)).map((m) => m.sector)
+              : event.sectors;
             wave.value = {
               id: event._id, up: event.impact > 0,
-              sectors: event.sectors.length ? event.sectors : sectorOptions.value
+              sectors: sectors.length ? sectors : sectorOptions.value
             };
           }
           // The floor shows headlines itself

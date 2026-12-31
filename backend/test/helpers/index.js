@@ -7,6 +7,7 @@ process.env.AUTO_NEWS = 'false';
 process.env.LIFECYCLE = 'false';
 process.env.GROWTH = 'false';
 process.env.BOTS = 'false';
+process.env.STORIES = 'false';
 delete process.env.FINNHUB_API_KEY;
 delete process.env.CORS_ORIGINS;
 
@@ -27,12 +28,13 @@ const Delisting = require('../../models/Delisting');
 const LifecycleState = require('../../models/LifecycleState');
 const MarketIndex = require('../../models/MarketIndex');
 const Recharge = require('../../models/Recharge');
+const Story = require('../../models/Story');
 const valuation = require('../../services/valuationService');
 const economy = require('../../services/economyService');
 const ledger = require('../../services/ledger');
 const pricing = require('../../services/pricing');
 
-const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState, Recharge];
+const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState, Recharge, Story];
 
 // Every test file uses its own database, which is deleted afterwards
 const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';
