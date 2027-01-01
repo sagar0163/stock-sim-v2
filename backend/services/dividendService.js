@@ -51,6 +51,24 @@ const pay = (symbol, period, now) => exclusive(() => mongoose.connection.transac
     return 0;
   }
 
+  // Whoever sold borrowed shares owes their dividend, or the price drop would be a free gain.
+  // Holders are loaded above, and nobody both holds and is short of one company.
+  for (const user of await User.find({ 'shorts.symbol': symbol }).session(session)) {
+    const short = user.shorts.find((s) => s.symbol === symbol);
+    const cents = Math.ceil(short.quantity * perShare * 100);
+    short.held -= cents;
+    await ledger.post({
+      kind: 'dividend',
+      userId: user._id,
+      postings: [{ account: String(user._id), cents: -cents }, { account: 'bank', cents }]
+    }, session);
+    await user.save({ session });
+    await Transaction.create([{
+      userId: user._id, symbol, name: stock.name, type: 'dividend', quantity: short.quantity,
+      price: perShare, total: -fromCents(cents), balanceAfter: fromCents(user.cash), timestamp: new Date(now)
+    }], { session });
+  }
+
   for (const { user, quantity, cents } of due) {
     user.cash += cents;
     await ledger.post({

@@ -4,6 +4,7 @@ const marketDataService = require('./marketDataService');
 const newsTemplates = require('./newsTemplates');
 const stories = require('./storyService');
 const loans = require('./loanService');
+const shorts = require('./shortService');
 const pricing = require('./pricing');
 const history = require('./historyService');
 const orders = require('./orderService');
@@ -159,6 +160,7 @@ class MarketSimulator {
     await bots.maybeRun();
     await stories.maybeRun((news) => this.publishStory(news)).catch((error) => console.error('Error telling a story:', error));
     await loans.maybeRun();
+    await shorts.maybeRun().catch((error) => console.error('Error checking short positions:', error));
     await dividends.maybeRun().catch((error) => console.error('Error paying dividends:', error));
     await orders.run();
 

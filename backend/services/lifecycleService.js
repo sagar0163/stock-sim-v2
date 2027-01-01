@@ -75,6 +75,21 @@ const fail = async (stock, session) => {
     user.portfolio = user.portfolio.filter((p) => p.symbol !== symbol);
     await user.save({ session });
   }
+  // Shares sold short are now worth nothing to give back, so everything locked is returned
+  for (const user of await User.find({ 'shorts.symbol': symbol }).session(session)) {
+    const short = user.shorts.find((s) => s.symbol === symbol);
+    user.cash += short.held;
+    await Transaction.create([{
+      userId: user._id, symbol, name, type: 'cover', quantity: short.quantity, price: 0, fee: 0, total: 0,
+      realizedPnl: fromCents(short.held - short.margin), balanceAfter: fromCents(user.cash)
+    }], { session });
+    await ledger.post({
+      kind: 'delist', userId: user._id,
+      postings: [{ account: String(user._id), symbol, shares: short.quantity }, { account: 'treasury', symbol, shares: -short.quantity }]
+    }, session);
+    user.shorts = user.shorts.filter((s) => s.symbol !== symbol);
+    await user.save({ session });
+  }
   const current = await Stock.findById(stock._id).session(session).lean();
   if (current.makerShares) {
     await ledger.post({

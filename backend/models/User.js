@@ -42,6 +42,9 @@ const userSchema = new mongoose.Schema({
   portfolio: [portfolioItemSchema],
   // Money saved with commercial banks. `settled` is what was there a day ago and earns interest.
   savings: [{ _id: false, bank: String, cents: Number, settled: Number, carry: { type: Number, default: 0 }, day: String }],
+  // Shares borrowed and sold. `margin` is the player's own money put up, `held` is that plus what
+  // the sale fetched, less charges, all in cents. It is the player's money, locked until bought back.
+  shorts: [{ _id: false, symbol: String, name: String, quantity: Number, margin: Number, held: Number, carry: { type: Number, default: 0 }, day: String }],
   // At most one loan: what is owed, and the shares pledged against it
   loan: {
     type: new mongoose.Schema({

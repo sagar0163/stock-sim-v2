@@ -47,6 +47,7 @@ const createApp = () => {
   api.use('/stocks', require('./routes/stocks'));
   api.use('/portfolio', require('./routes/portfolio'));
   api.use('/orders', require('./routes/orders'));
+  api.use('/short', require('./routes/short'));
   api.use('/watchlist', require('./routes/watchlist'));
   api.use('/transactions', require('./routes/transactions'));
   api.use('/leaderboard', require('./routes/leaderboard'));

@@ -10,6 +10,7 @@ const loans = require('./loanService');
 const economy = require('./economyService');
 const valuation = require('./valuationService');
 const { review, fill, loadStock } = require('./tradeService');
+const { closeShort } = require('./shortService');
 const { STARTING_BALANCE, RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
@@ -26,7 +27,7 @@ const nextResetAt = (user, now = Date.now()) => {
 const reset = (userId) => exclusive(() => mongoose.connection.transaction(async (session) => {
   economy.assertSound();
   const user = await User.findById(userId).session(session);
-  const stocks = await Stock.find({ symbol: { $in: user.portfolio.map((p) => p.symbol) } }, '-priceHistory')
+  const stocks = await Stock.find({ symbol: { $in: [...user.portfolio, ...user.shorts].map((p) => p.symbol) } }, '-priceHistory')
     .session(session).lean();
   if (valuation.totalValue(user, new Map(stocks.map((s) => [s.symbol, s]))) >= RESET_THRESHOLD) {
     throw new HttpError(403, `You can start again once your total value is below $${RESET_THRESHOLD.toLocaleString('en-US')}`);
@@ -37,6 +38,8 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
   }
 
   await loans.close(user, session);
+
+  for (const { symbol } of [...user.shorts]) await closeShort({ user, symbol, session });
 
   for (const { symbol, quantity } of [...user.portfolio]) {
     const stock = await loadStock(symbol, session);
