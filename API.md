@@ -123,6 +123,7 @@ Orders that wait for a price (Authorization required):
   GET /api/orders            { open: [...], closed: [last 10] }
   POST /api/orders           { symbol, side, type: "limit" | "stop", quantity, price }
   DELETE /api/orders/:id     cancels a waiting order
+  GET /api/account/challenges   this week's challenges
   GET /api/transactions/reasons   how your purchases turned out, by the reason given
   GET /api/market/calendar   which companies report results next, and what is expected
   GET /api/short             short positions, the rules, and whether it is open to you

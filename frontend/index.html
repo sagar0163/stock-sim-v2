@@ -425,6 +425,14 @@
         <section v-if="view === 'awards'">
           <h2>Awards</h2>
           <p class="muted">{{ earnedCount }} of {{ awards.length }} earned</p>
+          <div v-if="challenges" class="card versus">
+            <h3>Challenges</h3>
+            <p class="muted">Three goals a week. {{ challenges.completed }} done so far. They pay a badge, not money.</p>
+            <div v-for="c in challenges.challenges" :key="c.id">
+              <div class="line"><strong>{{ c.done ? '✓ ' : '' }}{{ c.title }}</strong><span class="muted">{{ c.progress }} of {{ c.goal }}</span></div>
+              <p class="muted">{{ c.description }}. {{ c.lesson }}</p>
+            </div>
+          </div>
           <div v-if="lessons.data" class="card versus">
             <h3>Learn and earn</h3>
             <p class="muted">A right answer pays {{ money(lessons.data.pay) }} from the central bank. One try a day. {{ lessons.data.done }} of {{ lessons.data.total }} done.</p>
