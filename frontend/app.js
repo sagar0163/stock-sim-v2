@@ -687,7 +687,7 @@ createApp({
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, dividend: null });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, dividend: null, results: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
@@ -698,7 +698,7 @@ createApp({
           api('/stocks/' + encodeURIComponent(symbol)),
           api(`/stocks/${encodeURIComponent(symbol)}/daily`)
         ]);
-        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily, dividend: stock.dividend });
+        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily, dividend: stock.dividend, results: stock.results });
       } catch (error) {
         report(error);
       }
@@ -714,6 +714,8 @@ createApp({
     };
     // Stays until closed or the next trade, so there is time to read it
     const note = ref(null);
+    const calendar = ref([]);
+    const loadCalendar = () => run('calendar', async () => { calendar.value = (await api('/market/calendar')).calendar; });
     const newsNote = (event) => Learn.newsNote(event, market.mode, holdings.value);
     // The largest holding, as a share of everything the player has
     const concentration = computed(() => {
@@ -797,7 +799,7 @@ createApp({
       leaderboard: () => { loadRanks(); loadEconomy(); },
       watchlist: loadWatchlist,
       history: () => loadHistory(),
-      news: loadNews,
+      news: () => { loadNews(); loadCalendar(); },
       awards: () => { lessons.result = null; loadAwards(); loadLessons(); },
       bank: loadBank,
       shop: loadShop,
@@ -902,7 +904,7 @@ createApp({
       ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
-      note, newsNote, concentration, chartPoints,
+      note, newsNote, calendar, concentration, chartPoints,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
       money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
     };

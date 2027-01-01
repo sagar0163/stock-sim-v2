@@ -57,6 +57,19 @@ const ECONOMY = {
 // trades, so that signing up alone creates nothing
 const NEW_PLAYER_TRADES = 3;
 
+// Quarterly company results (see services/resultsService.js)
+const RESULTS = {
+  // Price over a year's profit a share when a company is first seen
+  priceToEarnings: { Technology: 30, Finance: 14, Healthcare: 22, Energy: 11, Utilities: 16 },
+  usualPriceToEarnings: 20,
+  // Typical distance of the profit from what was expected, as a share of it
+  surpriseSpread: 0.08,
+  // How much of the surprise the price moves by
+  priceShare: 0.5,
+  // What the market expects profit to grow by each quarter
+  growth: 0.015
+};
+
 // Short selling (see services/shortService.js)
 const SHORT = {
   // Purchases and sales a player must have made before it opens up
@@ -224,6 +237,7 @@ module.exports = {
   DIVIDENDS,
   SHORT,
   USD_INR_RATE,
+  RESULTS,
   NEW_PLAYER_TRADES,
   LESSON_PAY,
   LESSON_VAULT_KEEPS,
