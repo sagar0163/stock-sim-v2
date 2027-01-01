@@ -27,11 +27,28 @@ const ATTEMPTS = 10;
 const context = new AsyncLocalStorage();
 let pool = null;
 
+// A connection in use that drops reports it as an event, which ends the process unless someone
+// listens. The query that was using it fails by itself, and the connection is thrown away.
+const checkout = async () => {
+  const client = await pool.connect();
+  let dropped;
+  const lost = (error) => {
+    dropped = error;
+    console.error('Database connection lost:', error.message);
+  };
+  client.on('error', lost);
+  const release = (broken) => {
+    client.off('error', lost);
+    client.release(broken || dropped);
+  };
+  return { client, release };
+};
+
 const connect = async (url = process.env.DATABASE_URL || DEFAULT_URL) => {
   pool = new Pool({ connectionString: url, max: Number(process.env.DATABASE_POOL_SIZE) || 10, connectionTimeoutMillis: 10000 });
   // A connection that drops while idle is replaced on the next query
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
-  const client = await pool.connect();
+  const { client, release } = await checkout();
   try {
     // One process at a time, so that two starting together do not both create a table
     await client.query('BEGIN');
@@ -42,7 +59,7 @@ const connect = async (url = process.env.DATABASE_URL || DEFAULT_URL) => {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
-    client.release();
+    release();
   }
   return { host: client.host };
 };
@@ -85,7 +102,7 @@ const ping = async () => {
 const transaction = async (work) => {
   if (context.getStore() && !context.getStore().closed) return work();
   for (let attempt = 1; ; attempt++) {
-    const client = await pool.connect();
+    const { client, release } = await checkout();
     const store = { client, tail: Promise.resolve(), closed: false };
     let broken;
     try {
@@ -100,7 +117,7 @@ const transaction = async (work) => {
       if (!RETRYABLE.has(error.code) || attempt >= ATTEMPTS) throw error;
     } finally {
       store.closed = true;
-      client.release(broken);
+      release(broken);
     }
     await new Promise((resolve) => setTimeout(resolve, Math.random() * 10 * attempt));
   }

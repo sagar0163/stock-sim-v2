@@ -21,8 +21,9 @@ const compare = async (userId, value) => {
   const start = await startOf(userId, value);
   const now = new Map((await currentPrices()).map((s) => [s.symbol, s.price]));
   const ratios = start.prices
-    .filter((s) => s.price > 0 && now.has(s.symbol))
-    .map((s) => now.get(s.symbol) / s.price);
+    .filter((s) => s.price > 0)
+    // A company that has failed is worth nothing, and stays in the average
+    .map((s) => (now.get(s.symbol) || 0) / s.price);
   if (!ratios.length || !(start.value > 0)) return null;
 
   // Buying everything once and selling it now costs the same as it would the player

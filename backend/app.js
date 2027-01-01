@@ -6,6 +6,7 @@ const db = require('./db');
 const security = require('./middleware/security');
 const compression = require('./middleware/compression');
 const economy = require('./services/economyService');
+const marketSimulator = require('./services/marketSimulator');
 const { errorHandler } = require('./utils/errors');
 
 const FRONTEND_DIR = path.join(__dirname, '../frontend');
@@ -45,10 +46,12 @@ const createApp = () => {
   api.get('/health', async (req, res) => {
     const connected = await db.ping();
     const sound = !economy.problem;
-    res.status(connected && sound ? 200 : 503).json({
-      status: connected && sound ? 'ok' : 'unavailable',
+    const moving = !marketSimulator.stalled();
+    res.status(connected && sound && moving ? 200 : 503).json({
+      status: connected && sound && moving ? 'ok' : 'unavailable',
       database: connected ? 'connected' : 'disconnected',
       economy: sound ? 'balanced' : 'unbalanced',
+      market: moving ? 'running' : 'stalled',
       timestamp: new Date().toISOString()
     });
   });
