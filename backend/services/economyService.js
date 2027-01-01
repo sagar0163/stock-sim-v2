@@ -160,7 +160,7 @@ const summary = async () => {
     sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }]),
     Account.find().lean(),
     GrowthState.findById('state').lean(),
-    sum(User, [{ $match: { role: 'bot' } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }])
+    sum(User, [{ $match: { role: 'bot', goneAt: null } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }])
   ]);
   const locked = (await sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $unwind: '$shorts' }, { $group: { _id: null, cents: { $sum: '$shorts.held' } } }])).cents || 0;
   const account = (id) => accounts.find((a) => a._id === id) || { cents: 0, fees: 0 };
