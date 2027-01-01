@@ -41,6 +41,16 @@ describe('stories', () => {
     }
   });
 
+  it('favours no sector: each story has a twin the other way', () => {
+    const leans = new Map();
+    for (const { bank, size, outcomes, targets } of TEMPLATES) {
+      if (bank) continue;
+      const mean = size * outcomes.reduce((sum, o) => sum + o.chance * o.value, 0);
+      for (const [sector, weight] of Object.entries(targets)) leans.set(sector, (leans.get(sector) || 0) + mean * weight);
+    }
+    for (const [sector, lean] of leans) assert.ok(Math.abs(lean) < 1e-9, `${sector} ${lean}`);
+  });
+
   it('tells a story in four parts and moves prices to where it ends', async () => {
     const started = await stories.create(() => 0);
     assert.ok(started);
