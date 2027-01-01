@@ -6,6 +6,7 @@ const { auth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/errors');
 const { roundMoney } = require('../utils/money');
 const validate = require('../utils/validate');
+const reasons = require('../services/reasonService');
 
 // Get user's transactions
 router.get('/', auth, asyncHandler(async (req, res) => {
@@ -32,6 +33,11 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   ]);
 
   res.json({ transactions, total, totalPages: Math.ceil(total / limit), currentPage: page });
+}));
+
+// How purchases turned out, by the reason given for them
+router.get('/reasons', auth, asyncHandler(async (req, res) => {
+  res.json({ reasons: await reasons.review(req.user.id) });
 }));
 
 // Get transaction summary

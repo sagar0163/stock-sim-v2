@@ -9,6 +9,7 @@ const { executeTrade } = require('../services/tradeService');
 const valuation = require('../services/valuationService');
 const benchmark = require('../services/benchmarkService');
 const recharge = require('../services/rechargeService');
+const { REASONS } = require('../services/reasonService');
 const { RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const { roundMoney, percent, fromCents } = require('../utils/money');
@@ -95,8 +96,10 @@ const trade = (side) => asyncHandler(async (req, res) => {
   const requestId = validate.optionalText(req.body.requestId, 'requestId', { min: 8, max: 64 });
 
   const worstTotal = worstTotalOf(req.body.worstTotal);
+  // An empty choice is no reason
+  const reason = validate.oneOf(req.body.reason || undefined, 'reason', REASONS);
 
-  const { transaction, balance } = await executeTrade(req.user.id, { symbol, side, quantity, requestId, worstTotal });
+  const { transaction, balance } = await executeTrade(req.user.id, { symbol, side, quantity, requestId, reason, worstTotal });
 
   res.json({
     message: side === 'buy' ? 'Purchase successful' : 'Sale successful',

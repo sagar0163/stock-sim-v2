@@ -322,6 +322,14 @@
           </div>
           <p v-if="history.summary" class="muted">Fees paid: {{ money(history.summary.fees) }}</p>
           <p v-if="history.summary" class="glossary muted">What do these mean? <term name="realised"></term> <term name="fee"></term> <term name="spread"></term></p>
+          <div v-if="reasons.length" class="card versus">
+            <h3>Why you bought, and how it went</h3>
+            <p class="muted">Only shares you have sold are counted. A few sales show luck more than skill.</p>
+            <div v-for="r in reasons" :key="r.reason" class="line">
+              <span>{{ REASONS[r.reason] }} <span class="muted">· {{ r.buys }} {{ r.buys === 1 ? 'buy' : 'buys' }}{{ r.sales ? ', ' + r.wins + ' of ' + r.sales + ' sales made money' : ', nothing sold yet' }}</span></span>
+              <strong v-if="r.sales" :class="trend(r.pnl)">{{ signedMoney(r.pnl) }}</strong>
+            </div>
+          </div>
           <form class="toolbar" @submit.prevent="loadHistory()">
             <label>Type <select v-model="history.type"><option value="">All</option><option value="buy">Buy</option><option value="sell">Sell</option><option value="dividend">Dividend</option><option value="short">Short</option><option value="cover">Buy back</option></select></label>
             <label>Symbol <input v-model="history.symbol" maxlength="12"></label>
@@ -647,6 +655,12 @@
               <button type="button" class="btn" aria-label="One share more" @click="trade.quantity = Math.round(((Number(trade.quantity) || 0) + 1) * 1000) / 1000">＋</button>
               <button type="button" class="btn" :disabled="!maxQuantity" @click="trade.quantity = maxQuantity">Max</button>
             </span>
+          </label>
+          <label v-if="trade.side === 'buy'">Why are you buying?
+            <select v-model="trade.reason">
+              <option value="">Prefer not to say</option>
+              <option v-for="(label, key) in REASONS" v-show="key !== 'none'" :key="key" :value="key">{{ label }}</option>
+            </select>
           </label>
           <dl>
             <div><dt>{{ trade.side === 'buy' ? 'You pay about' : 'You receive about' }}</dt><dd>{{ money(estimate.total) }}</dd></div>

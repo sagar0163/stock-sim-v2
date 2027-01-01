@@ -128,7 +128,7 @@ const movePrice = async (stock, side, quantity, terms, session) => {
 
 // Moves the money and shares of one reviewed order. Changes the user document, which the
 // caller saves in the same database transaction; returns the transaction record.
-const fill = async ({ user, stock, side, quantity, terms, requestId, session }) => {
+const fill = async ({ user, stock, side, quantity, terms, requestId, reason, session }) => {
   const { symbol, name } = stock;
   const player = String(user._id);
   const buying = side === 'buy';
@@ -171,6 +171,7 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
   return new Transaction({
     ...record,
     requestId,
+    reason: buying ? reason : undefined,
     userId: user._id,
     symbol,
     name,
@@ -202,7 +203,7 @@ const replay = (transaction, order) => {
 // something else together with the trade.
 // worstTotal is the most a buyer will pay, or the least a seller will accept, in dollars.
 const executeTrade = (userId, order) => exclusive(async () => {
-  const { symbol, side, quantity, requestId, worstTotal, accept, onFill, forced } = order;
+  const { symbol, side, quantity, requestId, reason, worstTotal, accept, onFill, forced } = order;
   let result;
 
   const attempt = () => mongoose.connection.transaction(async (session) => {
@@ -227,7 +228,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
         throw new HttpError(409, `The price moved. This order now comes to ${dollars(fromCents(terms.total))}.`);
       }
     }
-    const transaction = await fill({ user, stock, side, quantity, terms, requestId, session });
+    const transaction = await fill({ user, stock, side, quantity, terms, requestId, reason, session });
 
     await fundNewPlayer(user, session);
     await user.save({ session });

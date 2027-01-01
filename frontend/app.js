@@ -395,6 +395,9 @@ createApp({
 
     // ---------- history ----------
     const history = reactive({ items: [], page: 1, pages: 1, total: 0, summary: null, type: '', symbol: '', from: '', to: '' });
+    const REASONS = { news: 'News', results: 'Company results', trend: 'The price trend', value: 'Looked cheap for its profit', guess: 'A guess', none: 'No reason given' };
+    const reasons = ref([]);
+    const loadReasons = () => run('reasons', async () => { reasons.value = (await api('/transactions/reasons')).reasons; });
     const loadHistory = (page = 1) => run('history', async () => {
       const query = new URLSearchParams({ page, limit: 20 });
       for (const key of ['type', 'symbol', 'from', 'to']) if (history[key].trim()) query.set(key, history[key].trim());
@@ -693,7 +696,7 @@ createApp({
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, dividend: null, results: null });
+      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, reason: '', dividend: null, results: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
@@ -736,11 +739,11 @@ createApp({
       return { symbol: top.symbol, share: (top.currentValue / totals.value.value) * 100 };
     });
 
-    const sendOrder = async ({ side, symbol, quantity, requestId, worstTotal }, onFilled) => {
+    const sendOrder = async ({ side, symbol, quantity, requestId, worstTotal, reason }, onFilled) => {
       const priceBefore = quotes[symbol]?.price;
       const priceAfter = orderValue(quotes[symbol], side, quantity).priceAfter;
       const averageCost = holdings.value.find((p) => p.symbol === symbol)?.avgPrice;
-      const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal } });
+      const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal, reason: side === 'buy' ? reason : undefined } });
       user.value.balance = data.balance;
       onFilled?.();
       await refreshAfterTrade();
@@ -761,9 +764,9 @@ createApp({
       if (trade.busy || !trade.review) return;
       trade.busy = true;
       trade.error = '';
-      const { side, symbol, quantity, review } = trade;
+      const { side, symbol, quantity, review, reason } = trade;
       try {
-        await sendOrder({ side, symbol, quantity, requestId: review.requestId, worstTotal: review.worstTotal }, () => {
+        await sendOrder({ side, symbol, quantity, reason, requestId: review.requestId, worstTotal: review.worstTotal }, () => {
           // The player may have closed this panel and opened another while waiting
           if (trade.review === review) closeTrade();
         });
@@ -810,7 +813,7 @@ createApp({
       portfolio: () => { loadPortfolio(); loadOrders(); loadShorts(); },
       leaderboard: () => { loadRanks(); loadEconomy(); },
       watchlist: loadWatchlist,
-      history: () => loadHistory(),
+      history: () => { loadHistory(); loadReasons(); },
       news: () => { loadNews(); loadCalendar(); },
       awards: () => { lessons.result = null; loadAwards(); loadLessons(); },
       bank: loadBank,
@@ -912,7 +915,7 @@ createApp({
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
       portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
-      history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
+      history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
       ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,

@@ -47,6 +47,10 @@ const transactionSchema = new mongoose.Schema({
   realizedPnl: {
     type: Number
   },
+  // Why the player bought, if they said
+  reason: {
+    type: String
+  },
   // Chosen by the client so that a repeated request cannot trade twice
   requestId: {
     type: String
