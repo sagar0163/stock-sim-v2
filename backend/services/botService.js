@@ -38,13 +38,13 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 // How each kind trades. It looks at the market `looks` times a day on average, at random
-// moments, and places at most one order each time. It buys companies it `wants` until it has
+// moments (more often while it holds nothing), and places at most one order each time. It buys companies it `wants` until it has
 // `companies` of them, and sells what it `drops`. See `survey` for what it knows of a company.
 // `name` and `lesson` are for the news when one goes bust.
 const STYLES = {
   // Follows prices that have been rising for days, with a stop-loss under each holding
   trend: {
-    looks: 4, companies: 5, stops: true,
+    looks: 20, companies: 5, stops: true,
     wants: (c) => c.trend > 0.03,
     drops: (c) => c.trend < -0.03,
     name: 'trend follower',
@@ -52,7 +52,7 @@ const STYLES = {
   },
   // Wants a low price for the profit and no bad results, and often waits for a better price
   bargain: {
-    looks: 2, companies: 7, limits: 0.7,
+    looks: 10, companies: 7, limits: 0.7,
     wants: (c) => c.dearness < 0.35 && c.surprise > -0.02,
     drops: (c) => c.dearness > 0.8 || c.surprise < -0.1,
     name: 'bargain hunter',
@@ -60,7 +60,7 @@ const STYLES = {
   },
   // Buys sound companies and keeps them, whatever the price does
   holder: {
-    looks: 1, companies: 8,
+    looks: 5, companies: 8,
     wants: (c) => c.surprise > -0.02,
     drops: (c) => c.distressed || c.surprise < -0.15,
     name: 'long-term investor',
@@ -68,15 +68,15 @@ const STYLES = {
   },
   // Trades on a whim
   random: {
-    looks: 3, companies: 6, limits: 0.3,
+    looks: 15, companies: 6, limits: 0.3,
     wants: () => true,
-    drops: (c, random) => random() < 0.05,
+    drops: (c, random) => random() < 0.01,
     name: 'trader without a plan',
     lesson: 'Every trade costs a little, so trading without a reason loses money over time.'
   },
   // Acts on a headline, hours late and sometimes the wrong way
   news: {
-    looks: 5, companies: 5,
+    looks: 25, companies: 5,
     wants: (c) => c.news > 0,
     drops: (c) => c.news < 0,
     name: 'news trader',
@@ -310,7 +310,9 @@ const maybeRun = async (random = Math.random) => {
   const bots = await User.table.find(active, [], { fields: ['_id', 'username', 'bustAt'] });
   const chosen = pick(bots, random);
   if (!chosen) return null;
-  const looks = chosen.bustAt ? BOTS.bustLooks : styleOf(chosen).looks;
+  // One with no shares yet looks more often, so that a new market is not left without trades
+  const empty = !(await db.rows('SELECT 1 FROM holdings WHERE user_id = $1 LIMIT 1', [chosen._id])).length;
+  const looks = chosen.bustAt ? BOTS.bustLooks : Math.max(styleOf(chosen).looks, empty ? BOTS.emptyLooks : 0);
   if (random() >= (looks * bots.length * MARKET.tickMs) / DAY_MS) return null;
   return act(await User.findById(chosen._id), random);
 };
