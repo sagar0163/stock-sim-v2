@@ -39,7 +39,7 @@ router.post('/register', registerLimiter(), asyncHandler(async (req, res) => {
   }
 
   // Hashing is slow, so it is done before joining the queue that all trades wait in
-  const user = new User({ username, email, password });
+  const user = new User({ username, email, password, moneyDue: true });
   await user.hashPassword();
 
   // The account and its starting money are saved together
