@@ -15,20 +15,20 @@
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {
-    "axios": "^1.20.0",
-    "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "dotenv": "^16.3.1",
-    "express": "^4.18.2",
-    "express-rate-limit": "^8.7.5",
-    "helmet": "^8.3.0",
-    "jsonwebtoken": "^9.0.2",
-    "mongoose": "^9.13.7",
-    "node-html-parser": "^9.0.4",
-    "socket.io": "^4.7.2",
-    "vue": "^3.5.46"
+    "axios": "^1.23.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.14.2",
+    "node-html-parser": "^9.1.0",
+    "socket.io": "^4.8.4",
+    "vue": "^3.5.49"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=26"
   }
 }

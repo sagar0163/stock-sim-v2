@@ -1,6 +1,7 @@
 services:
   mongodb:
-    image: mongo:6
+    # A volume made by mongo:6 cannot be opened directly: see "Upgrading MongoDB" in README.md
+    image: mongo:8
     # A single-node replica set: trades need MongoDB transactions
     command: ["--replSet", "rs0", "--bind_ip_all"]
     # MongoDB stops with "Too many open files" on the low default of some hosts
