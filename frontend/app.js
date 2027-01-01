@@ -25,13 +25,19 @@ const linePath = (values, width, height, pad = 2, bounds = values) => {
     .join('');
 };
 
+// The range a small chart covers: at least 1% of the price, around the middle
+const flatEnough = (values) => {
+  const middle = (Math.max(...values) + Math.min(...values)) / 2;
+  return [...values, middle * 0.995, middle * 1.005];
+};
 const SparkLine = {
   props: { values: { type: Array, default: () => [] } },
   setup: (props) => () => {
     if (props.values.length < 2) return h('svg', { class: 'spark', 'aria-hidden': 'true' });
     const direction = trend(props.values[props.values.length - 1] - props.values[0]);
     return h('svg', { class: ['spark', direction], viewBox: '0 0 120 36', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-      [h('path', { d: linePath(props.values, 120, 36) })]);
+      // A price that moved by a cent or two is drawn nearly flat, not stretched to fill the height
+      [h('path', { d: linePath(props.values, 120, 36, 2, flatEnough(props.values)) })]);
   }
 };
 
@@ -716,6 +722,12 @@ createApp({
     const note = ref(null);
     const calendar = ref([]);
     const loadCalendar = () => run('calendar', async () => { calendar.value = (await api('/market/calendar')).calendar; });
+    const allResults = ref(false);
+    const shortThis = () => {
+      short.symbol = trade.symbol;
+      closeTrade();
+      go('portfolio');
+    };
     const newsNote = (event) => Learn.newsNote(event, market.mode, holdings.value);
     // The largest holding, as a share of everything the player has
     const concentration = computed(() => {
@@ -904,7 +916,7 @@ createApp({
       ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
-      note, newsNote, calendar, concentration, chartPoints,
+      note, newsNote, calendar, allResults, shortThis, concentration, chartPoints,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
       money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
     };
