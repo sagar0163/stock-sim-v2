@@ -43,7 +43,18 @@ const start = async () => {
   await economy.check();
 
   const server = http.createServer(createApp());
-  const io = new Server(server, { cors: { origin: allowedOrigins(), methods: ['GET', 'POST'] } });
+  const io = new Server(server, {
+    cors: { origin: allowedOrigins(), methods: ['GET', 'POST'] },
+    // Price updates repeat the same names, so they compress to under a quarter. No memory is
+    // kept for each connection between messages, and small messages are sent as they are.
+    // It costs some memory at peak: SOCKET_COMPRESSION=false turns it off on a small server.
+    perMessageDeflate: process.env.SOCKET_COMPRESSION !== 'false' && {
+      threshold: 1024,
+      serverNoContextTakeover: true,
+      serverMaxWindowBits: 13,
+      zlibDeflateOptions: { level: 3, memLevel: 7 }
+    }
+  });
 
   const count = await Stock.countDocuments();
   console.log(count ? `Market initialized with ${count} stocks` : 'No stocks found in DB, please run "npm run seed"');

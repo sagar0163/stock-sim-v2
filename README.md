@@ -149,6 +149,7 @@ Set these in `backend/.env`, or for Docker in your shell or a `.env` file next t
 | `AUTO_NEWS` | `true` | Made-up news in simulated mode |
 | `CORS_ORIGINS` | empty | Other websites allowed to call the API |
 | `TRUST_PROXY` | empty | Number of reverse proxies in front of the app |
+| `SOCKET_COMPRESSION` | `true` | Compresses live price updates; `false` saves memory on a small server |
 | `API_RATE_LIMIT` | `600` | Requests per minute per address |
 | `AUTH_RATE_LIMIT` | `20` | Failed sign-ins per 15 minutes per address |
 | `REGISTER_RATE_LIMIT` | `10` | New accounts per hour per address |

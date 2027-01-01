@@ -184,7 +184,8 @@ class MarketSimulator {
 
   async broadcast() {
     if (!this.io) return;
-    this.io.emit('market-update', (await Stock.find({}, LIST_FIELDS).lean()).map(pricing.listing));
+    // Without database ids: the app knows companies by symbol, and random ids do not compress
+    this.io.emit('market-update', (await Stock.find({}, `-_id ${LIST_FIELDS}`).lean()).map(pricing.listing));
   }
 
   // Saves a market event and, in simulated mode, moves the prices of its sectors
