@@ -18,7 +18,7 @@
     <section class="card auth">
       <div class="logo" aria-hidden="true">↗</div>
       <h1>Stock Sim</h1>
-      <p class="muted">Practise trading with {{ money(market.startingBalance) }} of virtual cash.</p>
+      <p class="muted">Practise trading with {{ market.startingBalance ? money(market.startingBalance) + ' of virtual cash' : 'virtual cash' }}.</p>
 
       <form @submit.prevent="submitAuth" novalidate>
         <label v-if="auth.register">Username
@@ -73,6 +73,11 @@
 
       <main id="content" ref="content" tabindex="-1">
 
+        <div v-if="failed.length" class="card load-error" role="alert">
+          <div><strong>Some of this page did not load.</strong><p class="muted">{{ errors[failed[0]].replace(/\.?$/, '.') }} Anything shown below may be missing or out of date.</p></div>
+          <button class="btn" :disabled="failed.some(key => loading[key])" @click="retry">{{ failed.some(key => loading[key]) ? 'Trying…' : 'Try again' }}</button>
+        </div>
+
         <!-- The floor -->
         <section v-if="view === 'dashboard'" class="floor">
           <h2 class="sr">The floor</h2>
@@ -90,11 +95,12 @@
               <button @click="awardsTab = 'badges'; go('awards')"><span class="muted">Awards</span><strong>{{ earnedCount }}/{{ awards.length }}</strong><small class="muted">see all</small></button>
             </div>
           </header>
-          <div v-else class="skeleton tall"></div>
+          <div v-else-if="!errors.portfolio" class="skeleton tall"></div>
 
           <button class="wire" @click="go('news')">
             <span class="tag">News</span>
             <span v-if="news.length" aria-live="polite" :class="news[0].type === 'positive' ? 'up' : news[0].type === 'negative' ? 'down' : ''">{{ news[0].title }}</span>
+            <span v-else-if="errors.news" class="muted">Headlines did not load.</span>
             <span v-else class="muted">Quiet for now. Headlines arrive every few minutes.</span>
             <small v-if="news.length" class="muted">{{ market.mode === 'simulated' && news[0].impact ? 'already in the price' : when(news[0].startTime) }}</small>
           </button>
@@ -110,8 +116,9 @@
           <div class="arena">
             <div class="floor-area card">
               <floor-map v-if="mapStocks.length" :stocks="mapStocks" :selected="stage.symbol" :shares="mapShares" :wave="wave" @select="focus" @open="openStage"></floor-map>
+              <p v-else-if="errors.stocks" class="empty muted">The companies did not load.</p>
               <div v-else class="skeleton"></div>
-              <small class="floor-key muted">Size shows today's move · gold ring is your money<template v-if="mapStocks.length < Object.keys(quotes).length"> · showing {{ mapStocks.length }} of {{ Object.keys(quotes).length }}</template></small>
+              <small class="floor-key muted"><i class="dot"></i> small move <i class="dot large"></i> big move today · gold ring: yours<template v-if="mapStocks.length < Object.keys(quotes).length"> · showing {{ mapStocks.length }} of {{ Object.keys(quotes).length }}</template></small>
             </div>
 
             <!-- Beside the map on wide screens; a sheet over it on phones -->
@@ -124,10 +131,14 @@
                 <button class="star static" :class="{ on: watchSymbols.has(focused.symbol) }" :aria-pressed="watchSymbols.has(focused.symbol)" :aria-label="'Watch ' + focused.symbol" @click="toggleWatch(focused.symbol)">★</button>
               </div>
 
-              <call-chart :key="stage.symbol" :history="stagePrices" :call="prediction" @predict="onPredict"></call-chart>
+              <call-chart :key="stage.symbol" :history="stagePrices" :call="prediction" :empty="stage.problem ? 'Earlier prices did not load.' : stage.loading ? 'Loading prices…' : undefined" @predict="onPredict"></call-chart>
 
               <div class="call-line" role="status">
-                <template v-if="!prediction">
+                <template v-if="stage.problem">
+                  <span class="error">Earlier prices did not load.</span>
+                  <button class="btn" @click="loadStage">Try again</button>
+                </template>
+                <template v-else-if="!prediction">
                   <span class="muted">Draw it, or call it:</span>
                   <span class="leans"><button class="btn" :disabled="stagePrices.length < 2 || !connected" @click="lean(1)">Up</button><button class="btn" :disabled="stagePrices.length < 2 || !connected" @click="lean(-1)">Down</button></span>
                 </template>
@@ -140,15 +151,15 @@
               </div>
 
               <div class="holds">
-                <hold-button side="buy" :symbol="focused.symbol" :cost="buyCost" :max="buyMax" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
-                <hold-button side="sell" :symbol="focused.symbol" :cost="sellCost" :max="heldShares(focused.symbol)" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
+                <hold-button side="buy" :symbol="focused.symbol" :cost="buyCost" :max="buyMax" :min="holdMin" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
+                <hold-button side="sell" :symbol="focused.symbol" :cost="sellCost" :max="heldShares(focused.symbol)" :min="holdMin" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
               </div>
               <div class="line">
                 <small class="muted">{{ stage.busy ? 'Sending your order…' : focused.halted ? 'This price reached today\'s limit. Trading resumes tomorrow.' : focused.status === 'distressed' ? 'Under a cloud: this company may fail, and shares in a failed company are worth nothing.' : 'Hold, then let go to trade. Slide away to cancel.' }}</small>
                 <button class="link" @click="openTrade(focused.symbol)">Type an exact amount</button>
               </div>
             </div>
-            <div v-else class="skeleton stage"></div>
+            <div v-else-if="!errors.stocks && !errors.portfolio" class="skeleton stage"></div>
           </div>
 
           <div v-if="totals" class="money">
@@ -158,7 +169,10 @@
                 <strong>{{ p.symbol }}</strong><small :class="trend(p.pnl)">{{ signedPercent(p.pnlPercent) }}</small>
               </button>
               <div class="slice cash-slice" :style="{ flexGrow: totals.cash }"><strong>Cash</strong><small>{{ money(totals.cash) }}</small></div>
+              <div v-if="totals.savings > 0" class="slice cash-slice" :style="{ flexGrow: totals.savings }"><strong>Savings</strong><small>{{ money(totals.savings) }}</small></div>
+              <div v-if="totals.locked > 0" class="slice cash-slice" :style="{ flexGrow: totals.locked }"><strong>In shorts</strong><small>{{ money(totals.locked) }}</small></div>
             </div>
+            <p v-if="owed" class="muted">You also owe {{ money(owed) }}. Your net worth is what is left after that.</p>
           </div>
 
           <!-- Phones only: buying and selling are always one tap away -->
@@ -185,7 +199,7 @@
               <option value="price_asc">Price, low to high</option>
             </select>
           </div>
-          <p class="muted" role="status">{{ stockList.length }} stocks · change is since the start of today (UTC)</p>
+          <p v-if="Object.keys(quotes).length" class="muted" role="status">{{ stockList.length }} stocks · change is since the start of today (UTC)</p>
           <div class="grid">
             <article v-for="s in stockList.slice(0, shownCount)" :key="s.symbol" class="card stock">
               <button class="star" :class="{ on: watchSymbols.has(s.symbol) }" :aria-pressed="watchSymbols.has(s.symbol)" :aria-label="'Watch ' + s.symbol" @click="toggleWatch(s.symbol)">★</button>
@@ -199,7 +213,7 @@
           </div>
           <button v-if="stockList.length > shownCount" class="btn block" @click="shownCount += 60">Show more</button>
           <loading-block v-if="loading.stocks && !Object.keys(quotes).length"></loading-block>
-          <div v-else-if="!stockList.length" class="empty"><p class="muted">No stocks match.</p><button class="btn" @click="filters.search = ''; filters.sector = ''">Clear the filters</button></div>
+          <div v-else-if="!stockList.length && !errors.stocks" class="empty"><p class="muted">No stocks match.</p><button class="btn" @click="filters.search = ''; filters.sector = ''">Clear the filters</button></div>
         </section>
 
         <!-- Portfolio -->
@@ -209,10 +223,11 @@
           <div v-if="totals" class="card">
             <div class="line"><span><span class="muted">Total value</span> <span class="stat">{{ money(totals.value) }}</span></span><span :class="trend(totals.pnl)">{{ signedMoney(totals.pnl) }} all time</span></div>
             <div class="allocation" role="img" :aria-label="allocation.map(a => a.label + ' ' + a.percent.toFixed(0) + '%').join(', ')">
-              <span v-for="a in allocation" :key="a.label" :style="{ width: a.percent + '%', background: a.color }"></span>
+              <span v-for="a in allocation" :key="a.label" :style="{ width: a.percent + '%', ...a.fill }"></span>
             </div>
-            <ul class="legend"><li v-for="a in allocation" :key="a.label"><i :style="{ background: a.color }"></i>{{ a.label }} {{ a.percent.toFixed(1) }}%</li></ul>
-            <p v-if="concentration && concentration.share >= 25" class="muted">{{ concentration.symbol }} is {{ concentration.share.toFixed(0) }}% of your money. A 10% fall in it would cost you about {{ (concentration.share / 10).toFixed(1) }}% of everything. <term name="diversification">Why spread it out?</term></p>
+            <ul class="legend"><li v-for="a in allocation" :key="a.label"><i :style="a.fill"></i>{{ a.label }} {{ a.percent.toFixed(1) }}%</li></ul>
+            <p v-if="owed">You also owe <strong>{{ money(owed) }}</strong>. The bar shows everything you have; the total value is what is left after the debt.</p>
+            <p v-if="concentration && concentration.share >= 25" class="muted">{{ concentration.symbol }} is {{ concentration.share.toFixed(0) }}% of your {{ owed ? 'total value' : 'money' }}. A 10% fall in it would cost you about {{ (concentration.share / 10).toFixed(1) }}% of everything. <term name="diversification">Why spread it out?</term></p>
           </div>
           <div v-if="portfolio && portfolio.comparison" class="card versus">
             <h3>You and the market</h3>
@@ -221,7 +236,7 @@
               <div><dt><term name="comparison"></term></dt><dd :class="trend(portfolio.comparison.marketPercent)">{{ signedPercent(portfolio.comparison.marketPercent) }}</dd></div>
             </dl>
             <p v-if="!holdings.length && !shorts.length && !totals?.pnl">Make your first trade to compare yourself with doing nothing.</p>
-            <p v-else>{{ portfolio.comparison.yourPercent >= portfolio.comparison.marketPercent ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.' }}</p>
+            <p v-else>{{ verdict }}</p>
             <small class="muted">Since {{ when(portfolio.comparison.since) }}, both after costs. Over a short time the difference is mostly luck.</small>
           </div>
           <div v-if="holdings.length" class="table-wrap card">
@@ -311,7 +326,7 @@
             </article>
           </div>
           <loading-block v-if="loading.watchlist && !watched.length"></loading-block>
-          <p v-else-if="!watched.length" class="empty muted">Your watchlist is empty. Add stocks here or tap ★ in the market.</p>
+          <p v-else-if="!watched.length && !errors.watchlist && !errors.stocks" class="empty muted">Your watchlist is empty. Add stocks here or tap ★ in the market.</p>
         </section>
 
         <!-- History -->
@@ -360,7 +375,7 @@
           </div>
           <loading-block v-else-if="loading.history"></loading-block>
           <p v-else-if="history.summary?.totalTransactions" class="empty muted">No trades match these filters.</p>
-          <div v-else class="empty"><p class="muted">Your trades will be listed here.</p><button class="btn primary" @click="go('market')">Browse the market</button></div>
+          <div v-else-if="!errors.history" class="empty"><p class="muted">Your trades will be listed here.</p><button class="btn primary" @click="go('market')">Browse the market</button></div>
           <div v-if="history.pages > 1" class="pager">
             <button class="btn" :disabled="history.page <= 1" @click="loadHistory(history.page - 1)">Previous</button>
             <span class="muted">Page {{ history.page }} of {{ history.pages }}</span>
@@ -420,13 +435,13 @@
           </div>
           <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game, and they move prices. Bigger stories come in parts over a few days: a hint, a report, then how it ended. Not every hint comes true.</p>
           <article v-for="n in news" :key="n._id" class="card news">
-            <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
+            <div class="line"><strong>{{ n.title }}</strong><span class="badge">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
             <p>{{ localize(n.description) }}</p>
             <p class="meaning">{{ newsNote(n) }}</p>
-            <small class="muted">{{ when(n.startTime) }}<template v-if="n.sectors.length"> · {{ n.sectors.join(', ') }}</template><template v-if="n.impact"> · <span :class="trend(n.impact)">{{ signedPercent(n.impact) }}</span></template></small>
+            <small class="muted">{{ when(n.startTime) }}<template v-if="n.sectors.length"> · {{ n.sectors.join(', ') }}</template><template v-if="n.impact"> · <span :class="trend(n.impact)">{{ arrow(n.impact) }} {{ signedPercent(n.impact) }}</span></template></small>
           </article>
           <loading-block v-if="loading.news && !news.length"></loading-block>
-          <p v-else-if="!news.length" class="empty muted">No news yet. Check back in a few minutes.</p>
+          <p v-else-if="!news.length && !errors.news" class="empty muted">No news yet. Check back in a few minutes.</p>
         </section>
 
         <!-- Awards -->
@@ -457,8 +472,7 @@
 
           <template v-else-if="awardsTab === 'challenges'">
             <loading-block v-if="loading.awards && !challenges"></loading-block>
-            <p v-else-if="!challenges" class="empty muted">Challenges could not be loaded. Try again in a moment.</p>
-            <div v-else class="card">
+            <div v-if="challenges" class="card">
               <h3>This week's challenges</h3>
               <p class="muted">Three goals a week. {{ challenges.completed }} done so far. They pay a badge, not money.</p>
               <div v-for="c in challenges.challenges" :key="c.id" class="challenge">
@@ -488,7 +502,7 @@
           <h2>Banks</h2>
           <p class="muted">Save to earn interest, or borrow against shares you hold. Banks compete, so compare their rates. Rates are for a game year, which is {{ market.gameYearDays }} days.</p>
           <loading-block v-if="loading.bank && !bank.banks.length"></loading-block>
-          <p v-else-if="!bank.banks.length" class="empty muted">No bank has opened yet.</p>
+          <p v-else-if="!bank.banks.length && !errors.bank" class="empty muted">No bank has opened yet.</p>
           <ul class="banks">
             <li class="card" v-for="b in bank.banks" :key="b.id">
               <span><strong>{{ b.name }}</strong> <small class="muted">{{ b.symbol }} · {{ b.style }}</small></span>
@@ -554,8 +568,8 @@
             <button class="btn primary" :disabled="shop.busy || !shop.quote || !shop.status.open" @click="buyCredits">Buy game money</button>
             <p class="muted">The price follows supply and demand. Game money cannot be turned back into real money.</p>
           </div>
-          <h3>Your purchases</h3>
-          <p v-if="!shop.mine.length && !loading.shop" class="empty muted">No purchases yet.</p>
+          <h3 v-if="shop.status">Your purchases</h3>
+          <p v-if="!shop.mine.length && !loading.shop && !errors.shop" class="empty muted">No purchases yet.</p>
           <ul class="list">
             <li v-for="p in shop.mine" :key="p.id">
               <span>{{ money(p.gameDollars) }} for {{ realMoney(p.price) }}</span>
@@ -582,7 +596,7 @@
           </form>
           <ul class="rows card">
             <li v-for="n in news.filter(isRunning)" :key="n._id" class="pad line"><span><strong>{{ n.title }}</strong><small class="muted">ends {{ when(n.endTime) }}</small></span><button class="btn" @click="endEvent(n._id)">End</button></li>
-            <li v-if="!news.filter(isRunning).length" class="muted pad">No current events.</li>
+            <li v-if="!news.filter(isRunning).length && !errors.news" class="muted pad">No current events.</li>
           </ul>
         </section>
 
@@ -632,7 +646,7 @@
     </dialog>
 
     <!-- Trade panel -->
-    <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="trade.symbol = null" @click.self="closeTrade">
+    <dialog ref="dialog" class="trade" aria-labelledby="trade-title" @close="tradeClosed" @click.self="closeTrade">
       <div v-if="selected" class="trade-body">
         <div class="line">
           <div><h3 id="trade-title">{{ selected.symbol }}</h3><small class="muted">{{ selected.name }} · {{ selected.sector }}</small></div>
@@ -647,7 +661,8 @@
           <div class="tabs ranges" role="group" aria-label="Chart period">
             <button v-for="[days, label] in [[0, '30 min'], [30, '1 month'], [90, '3 months'], [365, '1 year']]" :key="days" :class="{ active: trade.days === days }" :aria-pressed="trade.days === days" @click="trade.days = days">{{ label }}</button>
           </div>
-          <price-chart :points="chartPoints" :daily="trade.days > 0"></price-chart>
+          <price-chart :points="chartPoints" :daily="trade.days > 0" :cost="roundTripPercent(market.costs)" :empty="trade.problem ? 'Earlier prices did not load.' : trade.loading ? 'Loading prices…' : undefined"></price-chart>
+          <div v-if="trade.problem" class="line" role="alert"><span class="error">Some of this company's details did not load.</span><button class="btn" @click="loadTrade">Try again</button></div>
           <small v-if="trade.days && market.mode === 'simulated'" class="muted">Past prices are made up by the game.</small>
           <details v-if="trade.results || trade.dividend" class="results">
             <summary>{{ trade.results ? 'Results due ' + trade.results.nextDate : 'Dividend due ' + trade.dividend.nextDate }}{{ trade.results && trade.dividend ? ' · pays a dividend' : '' }}</summary>

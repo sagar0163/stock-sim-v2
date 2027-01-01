@@ -41,14 +41,17 @@ window.Learn = (() => {
   };
 
   // What an order did and why it matters, as short sentences
-  const tradeNote = ({ side, transaction: t, priceBefore, priceAfter, costs, averageCost, share, money }) => {
+  const tradeNote = ({ side, transaction: t, priceBefore, priceAfter, costs, averageCost, sellBack, share, money }) => {
     const buying = side === 'buy';
     const lines = [];
     if (buying) {
-      const roundTrip = (costs.spread + 2 * costs.feeRate) * 100;
+      const usual = (costs.spread + 2 * costs.feeRate) * 100;
+      // Worked out for this order: rounding to whole cents weighs heavily on a very small one
+      const lost = ((t.total - sellBack) / t.total) * 100;
       lines.push(`You paid ${money(t.total)}, including a ${money(t.fee)} fee.`);
-      if (roundTrip) {
-        lines.push(`Selling straight back would lose about ${roundTrip.toFixed(1)}%, so the price has to rise by about that much before you are ahead.`);
+      if (usual && lost > 0) {
+        lines.push(`Selling straight back would lose about ${lost.toFixed(1)}%, so the price has to rise by about that much before you are ahead.`);
+        if (lost > usual * 2) lines.push(`A larger order loses about ${usual.toFixed(1)}%. On one this small, rounding takes the rest.`);
       }
     } else {
       const each = t.total / t.quantity;
@@ -70,7 +73,7 @@ window.Learn = (() => {
     const moves = event.moves?.length ? event.moves
       : event.sectors.map((sector) => ({ sector, percent: event.impact })).filter((m) => m.percent);
     if (mode !== 'simulated' || !moves.length) return 'This headline did not move any prices.';
-    const said = moves.map((m) => `${m.symbol || m.sector} ${m.percent > 0 ? 'rose' : 'fell'} by up to ${Math.abs(m.percent).toFixed(1)}%`);
+    const said = moves.map((m) => `${m.symbol || m.sector} ${m.percent > 0 ? 'rose' : 'fell'} by up to ${Math.abs(m.percent).toFixed(2)}%`);
     const yours = held.filter((p) => moves.some((m) => (m.symbol ? m.symbol === p.symbol : m.sector === p.sector))).map((p) => p.symbol);
     return `${said.join(', ')} as this was published, before anyone could trade. Trading on it now does not catch that move.`
       + (yours.length ? ` You hold ${yours.join(', ')}.` : '');

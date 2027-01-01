@@ -43,6 +43,9 @@ All notable changes to this project will be documented in this file.
 - Starting again is limited to once a week.
 - The trade panel is shorter: company results and the dividend share one line to open, the button for the next step stays in view, and the reason for buying is asked on the confirmation.
 - Awards are split into lessons, challenges and badges, and the leaderboard opens with the top 20.
+- A page that fails to load says so and offers to try again, instead of looking empty. Repeated messages no longer pile up.
+- Price charts cover at least 1% of the price and show prices at the side, so a tiny move looks tiny. The chart says when a move is smaller than the cost of trading.
+- The portfolio bar includes savings and money locked for shorts, with any debt listed under it. The note after a purchase gives the real cost of that order, and a held button orders at least $5 where possible.
 - `npm run seed` only works on a database whose market has not opened.
 
 ## [2.0.0] - Unreleased
