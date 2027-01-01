@@ -66,6 +66,9 @@ const SHORT = {
   feePercent: 8
 };
 
+// Rupees to a dollar, for showing amounts to players in India. The game's books stay in dollars.
+const USD_INR_RATE = Number(process.env.USD_INR_RATE) || 93.5;
+
 // The money supply grows by a yearly rate that follows India's real GDP growth, in percent.
 // The starting value is a placeholder: an administrator replaces it with the latest published figure.
 const GROWTH = {
@@ -216,6 +219,7 @@ module.exports = {
   GAME_YEAR_DAYS,
   DIVIDENDS,
   SHORT,
+  USD_INR_RATE,
   LESSON_PAY,
   LESSON_VAULT_KEEPS,
   STARTING_BALANCE,
