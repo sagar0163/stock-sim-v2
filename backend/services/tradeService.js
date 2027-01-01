@@ -6,7 +6,7 @@ const Transaction = require('../models/Transaction');
 const ledger = require('./ledger');
 const pricing = require('./pricing');
 const economy = require('./economyService');
-const { ECONOMY } = require('../config/game');
+const { ECONOMY, STARTING_BALANCE, NEW_PLAYER_TRADES } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents, fromCents } = require('../utils/money');
@@ -55,6 +55,22 @@ const review = (user, stock, side, quantity, forced = false) => {
     }
   }
   return terms;
+};
+
+// A new player who has started trading brings their starting money with them: it is created in
+// the bank's vault, so that more players do not drain it. Happens once for each account.
+const fundNewPlayer = async (user, session) => {
+  if (!user.moneyDue) return;
+  // The order being saved is not counted yet
+  const made = await Transaction.countDocuments({ userId: user._id, type: { $in: ['buy', 'sell'] } }).session(session);
+  if (made + 1 < NEW_PLAYER_TRADES) return;
+  const cents = toCents(STARTING_BALANCE);
+  await ledger.post({
+    kind: 'supply',
+    userId: user._id,
+    postings: [{ account: 'supply', cents: -cents }, { account: 'bank', cents }]
+  }, session);
+  user.moneyDue = undefined;
 };
 
 // Makes sure the market maker has what an order needs from it
@@ -213,6 +229,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
     }
     const transaction = await fill({ user, stock, side, quantity, terms, requestId, session });
 
+    await fundNewPlayer(user, session);
     await user.save({ session });
     await transaction.save({ session });
     if (onFill) await onFill(session, transaction);

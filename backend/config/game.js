@@ -53,6 +53,10 @@ const ECONOMY = {
 };
 
 
+// Each new player adds the starting cash to the money supply, once they have made this many
+// trades, so that signing up alone creates nothing
+const NEW_PLAYER_TRADES = 3;
+
 // Short selling (see services/shortService.js)
 const SHORT = {
   // Purchases and sales a player must have made before it opens up
@@ -220,6 +224,7 @@ module.exports = {
   DIVIDENDS,
   SHORT,
   USD_INR_RATE,
+  NEW_PLAYER_TRADES,
   LESSON_PAY,
   LESSON_VAULT_KEEPS,
   STARTING_BALANCE,
