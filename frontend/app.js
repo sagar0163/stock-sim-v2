@@ -444,10 +444,18 @@ createApp({
       }
     };
     const earnedCount = computed(() => awards.value.filter((a) => a.earnedAt).length);
+    const challenges = ref(null);
     const loadAwards = (announce = false) => run('awards', async () => {
       const before = new Set(awards.value.filter((a) => a.earnedAt).map((a) => a.id));
       const known = awards.value.length > 0;
       awards.value = (await api('/account/achievements')).achievements;
+      const wasDone = challenges.value && new Set(challenges.value.challenges.filter((c) => c.done).map((c) => c.id));
+      challenges.value = await api('/account/challenges');
+      if (announce && wasDone) {
+        for (const c of challenges.value.challenges) {
+          if (c.done && !wasDone.has(c.id)) toast(`Challenge done: ${c.title}`, 'success');
+        }
+      }
       if (announce && known) {
         for (const a of awards.value) {
           if (a.earnedAt && !before.has(a.id)) toast(`${a.icon} Award earned: ${a.title}`, 'success');
@@ -916,7 +924,7 @@ createApp({
       portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
-      ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,
+      ranks, loadRanks, awards, earnedCount, challenges, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
       note, newsNote, calendar, allResults, shortThis, concentration, chartPoints,
