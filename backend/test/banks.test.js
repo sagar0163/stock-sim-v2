@@ -61,7 +61,7 @@ describe('banks competing', () => {
 
   it('lets a bank with less business offer more, once a day and within its range', async () => {
     const banks = require('../services/bankService');
-    const Bank = require('../models/Bank');
+    const { Bank } = t;
     await banks.open();
     const player = await t.register();
     await t.request('/api/bank/deposit', { method: 'POST', token: player.token, body: { bank: 'harbour', amount: 1000 } });

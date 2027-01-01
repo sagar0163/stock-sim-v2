@@ -10,7 +10,7 @@ describe('money supply growth', () => {
   after(() => t.stop());
   beforeEach(async () => {
     await t.resetData();
-    await require('../models/GrowthState').deleteMany({});
+    await t.GrowthState.deleteMany({});
   });
 
   const account = async (id) => (await t.Account.findById(id).lean()).cents;
@@ -24,7 +24,7 @@ describe('money supply growth', () => {
     assert.equal(await growth.issueDaily(), 0, 'the first day only starts the count');
     assert.equal(await growth.issueDaily(), null, 'and a day is only issued once');
 
-    await require('../models/GrowthState').updateOne({ _id: 'state' }, { lastIssuedDay: '2000-01-01' });
+    await t.GrowthState.updateOne({ _id: 'state' }, { lastIssuedDay: '2000-01-01' });
     const supply = -(await account('supply'));
     const vault = await account('bank');
     const issued = await growth.issueDaily();
@@ -69,7 +69,7 @@ describe('money supply growth', () => {
   it('issues at the new rate', async () => {
     await growth.setRate(6, 'test');
     await growth.issueDaily();
-    await require('../models/GrowthState').updateOne({ _id: 'state' }, { lastIssuedDay: '2000-01-01' });
+    await t.GrowthState.updateOne({ _id: 'state' }, { lastIssuedDay: '2000-01-01' });
     const supply = -(await account('supply'));
     assert.equal(await growth.issueDaily(), Math.floor((supply * 6) / 100 / 365));
     await t.assertBalanced();

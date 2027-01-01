@@ -1,7 +1,7 @@
 // The closed economy: nothing is created or lost, and trading rules give no free money
 const { describe, it, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const db = require('../db');
 const t = require('./helpers');
 const pricing = require('../services/pricing');
 const ledger = require('../services/ledger');
@@ -151,10 +151,6 @@ describe('economy', () => {
     const random = seeded(99);
     const pick = (list) => list[Math.floor(random() * list.length)];
     const players = await Promise.all(Array.from({ length: 5 }, () => t.register()));
-    const db = mongoose.connection.db;
-    const breakHistory = (on) => db.command({
-      collMod: 'transactions', validator: on ? { neverMatches: true } : {}, validationAction: 'error'
-    });
 
     let filled = 0;
     let failed = 0;
@@ -164,7 +160,7 @@ describe('economy', () => {
       for (let done = 0; done < orders; done += 50) {
         // Every fourth round, nothing can be saved to the history
         const broken = done % 200 === 150;
-        await breakHistory(broken);
+        await t.breakHistory(broken);
         const round = Array.from({ length: 50 }, () => {
           const order = {
             symbol: pick(symbols),
@@ -180,7 +176,7 @@ describe('economy', () => {
       }
     } finally {
       console.error = log;
-      await breakHistory(false);
+      await t.breakHistory(false);
     }
     assert.ok(filled > orders / 5, `${filled} filled`);
     assert.ok(failed > 0, 'failures were injected');
@@ -210,13 +206,13 @@ describe('economy', () => {
   });
 
   it('refuses a sign-up when the bank has no money left, and creates nothing', async () => {
-    await mongoose.connection.transaction((session) => ledger.post({
+    await db.transaction(() => ledger.post({
       kind: 'issue', postings: [{ account: 'bank', cents: -(5000 * 100) }, { account: 'maker', cents: 5000 * 100 }]
-    }, session)).catch(() => {});
+    })).catch(() => {});
     const { cents } = await t.Account.findById('bank').lean();
-    await mongoose.connection.transaction((session) => ledger.post({
+    await db.transaction(() => ledger.post({
       kind: 'issue', postings: [{ account: 'bank', cents: -(cents - 5000 * 100) }, { account: 'maker', cents: cents - 5000 * 100 }]
-    }, session));
+    }));
     const users = await t.User.countDocuments();
     const response = await t.request('/api/auth/register', {
       method: 'POST', body: { username: 'latecomer', email: 'late@example.test', password: 'test-password-1' }
@@ -242,7 +238,7 @@ describe('economy', () => {
     const supply = await t.Account.findById('supply').lean();
     await t.Account.deleteMany({ _id: { $in: ['bank', 'supply'] } });
     await t.Account.create({ _id: 'treasury', cents: supply.cents + bank.cents, fees: bank.fees });
-    await mongoose.connection.transaction((session) => t.economy.ensureBank(session));
+    await db.transaction(() => t.economy.ensureBank());
     const after = await t.request('/api/market/economy');
     assert.equal(after.body.moneyInCirculation, before.body.moneyInCirculation);
     assert.equal(after.body.feesCollected, before.body.feesCollected);
@@ -255,9 +251,9 @@ describe('economy', () => {
     const player = await t.register();
     await t.order(player, 'buy', 'AAPL', 100);
     const { cents } = await t.Account.findById('maker').lean();
-    await mongoose.connection.transaction((session) => ledger.post({
+    await db.transaction(() => ledger.post({
       kind: 'issue', postings: [{ account: 'maker', cents: -cents }, { account: 'bank', cents }]
-    }, session));
+    }));
     assert.equal((await t.order(player, 'sell', 'AAPL', 100)).status, 200);
     assert.equal(await t.LedgerEntry.countDocuments({ kind: 'topup' }), 1);
     await t.assertBalanced();

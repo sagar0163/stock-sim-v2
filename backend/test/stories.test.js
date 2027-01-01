@@ -4,7 +4,7 @@ const t = require('./helpers');
 const stories = require('../services/storyService');
 const simulator = require('../services/marketSimulator');
 const TEMPLATES = require('../services/storyTemplates');
-const Story = require('../models/Story');
+const { Story } = t;
 const { STORIES } = require('../config/game');
 
 const later = (beats) => new Date(Date.now() + beats * STORIES.beatMs + 1000);
