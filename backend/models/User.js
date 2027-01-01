@@ -75,6 +75,9 @@ const userSchema = new mongoose.Schema({
     default: 0
   },
   lastResetAt: Date,
+  // Bots only: when one went bust, and when it had sold everything and stopped for good
+  bustAt: Date,
+  goneAt: Date,
   createdAt: {
     type: Date,
     default: Date.now

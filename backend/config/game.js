@@ -113,13 +113,22 @@ const RECHARGE = {
 // the cost of buying and selling straight back (spread plus both fees), or the bots could be
 // milked by trading against what they hold.
 const BOTS = {
-  count: 12,
+  count: 15,
   cash: scaled(100000),
   maxHolding: scaled(10000),
-  minTrade: scaled(1000),
-  maxTrade: scaled(4000),
-  // Chance that one bot trades on a tick
-  actChance: 0.2,
+  // Large enough that a fee rounded up to a cent is near its real rate, and just small enough
+  // that it is not rounded up to two
+  minTrade: scaled(5500),
+  maxTrade: scaled(9500),
+  // Share of its worth a bot keeps in cash, when all is well and when it is nearly bust
+  keepCash: 0.15,
+  keepCashWorried: 0.5,
+  // A bot whose cash and shares would fetch less than this share of its starting money is bust.
+  // It then looks at the market this many times a day, selling one holding each time.
+  bustBelow: 0.25,
+  bustLooks: 12,
+  // How long its place stays empty after that
+  replaceAfterMs: 2 * 24 * 60 * 60 * 1000,
   // The vault is not used to fund bots once it is this low
   vaultKeeps: scaled(20000000)
 };

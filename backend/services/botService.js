@@ -5,107 +5,310 @@
 // They must not be a source of free money. All bots together can only ever hold so little of
 // one company that their whole effect on its price is smaller than what a player pays to buy
 // and sell straight back. So knowing exactly what the bots hold, or will do, is worth nothing.
+//
+// That is also why they may react to news and results. Those move the price in full as they are
+// published; all a player can get ahead of is the bots' own buying, which comes to less than
+// the player's costs even if every bot fills up on the same company. Shares on order count
+// towards the cap, so waiting orders cannot get round it.
+//
+// A bot that loses most of its money goes bust: it sells what it has, gives the rest back to
+// the vault and is replaced some days later. It keeps its place among BOTS.count until its last
+// share is sold, so the cap above holds all the while. The news of it comes only after that.
+//
+// Bots see only what a player is shown: prices, daily history, published results and news.
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Account = require('../models/Account');
+const DailyBar = require('../models/DailyBar');
+const MarketEvent = require('../models/MarketEvent');
+const Order = require('../models/Order');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
 const ledger = require('./ledger');
+const orders = require('./orderService');
 const pricing = require('./pricing');
+const results = require('./resultsService');
 const { executeTrade } = require('./tradeService');
-const { BOTS, ECONOMY } = require('../config/game');
+const { BOTS, ECONOMY, MARKET } = require('../config/game');
 const { exclusive } = require('../utils/queue');
-const { toCents, fromCents } = require('../utils/money');
-const { roundShares } = require('../utils/shares');
+const { roundMoney, toCents, fromCents } = require('../utils/money');
+const { PER_SHARE, roundShares } = require('../utils/shares');
 
-// How each kind leans. `buy` is the chance a trade is a purchase when the company is up or
-// down on the day. The leanings are weak on purpose: most of what a bot does is chance.
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+// How each kind trades. It looks at the market `looks` times a day on average, at random
+// moments, and places at most one order each time. It buys companies it `wants` until it has
+// `companies` of them, and sells what it `drops`. See `survey` for what it knows of a company.
+// `name` and `lesson` are for the news when one goes bust.
 const STYLES = {
-  trend: { up: 0.65, down: 0.35 },
-  bargain: { up: 0.35, down: 0.65 },
-  holder: { up: 0.7, down: 0.7 },
-  random: { up: 0.5, down: 0.5 }
+  // Follows prices that have been rising for days, with a stop-loss under each holding
+  trend: {
+    looks: 4, companies: 5, stops: true,
+    wants: (c) => c.trend > 0.03,
+    drops: (c) => c.trend < -0.03,
+    name: 'trend follower',
+    lesson: 'A price that has been rising can turn at any time, and many small losses add up.'
+  },
+  // Wants a low price for the profit and no bad results, and often waits for a better price
+  bargain: {
+    looks: 2, companies: 7, limits: 0.7,
+    wants: (c) => c.dearness < 0.35 && c.surprise > -0.02,
+    drops: (c) => c.dearness > 0.8 || c.surprise < -0.1,
+    name: 'bargain hunter',
+    lesson: 'A share that looks cheap can still fall a long way.'
+  },
+  // Buys sound companies and keeps them, whatever the price does
+  holder: {
+    looks: 1, companies: 8,
+    wants: (c) => c.surprise > -0.02,
+    drops: (c) => c.distressed || c.surprise < -0.15,
+    name: 'long-term investor',
+    lesson: 'Waiting does not bring every loss back. Spreading money out limits what one company can do to you.'
+  },
+  // Trades on a whim
+  random: {
+    looks: 3, companies: 6, limits: 0.3,
+    wants: () => true,
+    drops: (c, random) => random() < 0.05,
+    name: 'trader without a plan',
+    lesson: 'Every trade costs a little, so trading without a reason loses money over time.'
+  },
+  // Acts on a headline, hours late and sometimes the wrong way
+  news: {
+    looks: 5, companies: 5,
+    wants: (c) => c.news > 0,
+    drops: (c) => c.news < 0,
+    name: 'news trader',
+    lesson: 'By the time you read a headline, the price has already moved.'
+  }
 };
-const styleOf = (username) => username.split('.')[1]?.replace(/\d+$/, '');
+const styleOf = (bot) => STYLES[bot.username.split('.')[1]?.replace(/\d+$/, '')] || STYLES.random;
 const names = () => Array.from({ length: BOTS.count }, (_, i) => {
   const styles = Object.keys(STYLES);
   return `bot.${styles[i % styles.length]}${Math.floor(i / styles.length) + 1}`;
 });
+const pick = (list, random) => list[Math.floor(random() * list.length)];
 
-// Gives a bot money from the vault, unless that would leave the vault short
-const fund = (bot, cents) => exclusive(() => mongoose.connection.transaction(async (session) => {
+// Opens a bot's account with money from the vault, unless that would leave the vault short
+const open = (username) => exclusive(() => mongoose.connection.transaction(async (session) => {
+  const cents = toCents(BOTS.cash);
   const vault = (await Account.findById('bank').session(session).lean())?.cents || 0;
-  if (cents <= 0 || vault - cents < toCents(BOTS.vaultKeeps)) return;
-  const user = await User.findById(bot._id).session(session);
-  await ledger.grant(user, cents, 'grant', session);
-  await user.save({ session });
+  if (vault - cents < toCents(BOTS.vaultKeeps)) return;
+  const bot = new User({
+    username, email: `${username}@bots.invalid`, role: 'bot',
+    // Nobody signs in as a bot
+    password: crypto.randomBytes(32).toString('hex')
+  });
+  await ledger.grant(bot, cents, 'grant', session);
+  await bot.save({ session });
 }));
 
-// Creates any bot that is missing
-const ensure = async () => {
-  const have = new Set((await User.find({ role: 'bot' }, 'username').lean()).map((b) => b.username));
-  for (const username of names().filter((n) => !have.has(n))) {
+// Creates any bot that is missing. The place of one that went bust stays empty for a while,
+// then goes to a new bot of any kind, under a name that was never used.
+const ensure = async (random = Math.random) => {
+  const taken = new Set((await User.find({ username: /^bot\./ }, 'username').lean()).map((b) => b.username));
+  const since = new Date(Date.now() - BOTS.replaceAfterMs);
+  const filled = await User.countDocuments({ role: 'bot', $or: [{ goneAt: null }, { goneAt: { $gt: since } }] });
+  for (let i = filled; i < BOTS.count; i++) {
+    let username = names().find((n) => !taken.has(n));
+    const style = pick(Object.keys(STYLES), random);
+    for (let n = 1; !username; n++) if (!taken.has(`bot.${style}${n}`)) username = `bot.${style}${n}`;
+    taken.add(username);
     try {
-      const bot = await User.create({
-        username, email: `${username}@bots.invalid`, role: 'bot',
-        // Nobody signs in as a bot
-        password: crypto.randomBytes(32).toString('hex')
-      });
-      await fund(bot, toCents(BOTS.cash));
+      await open(username);
     } catch (error) {
       if (error.code !== 11000) throw error;
     }
   }
 };
 
-// One bot makes up its mind about one company. Returns the order it placed, or null.
-const act = async (bot, random = Math.random) => {
-  const stocks = await Stock.find({ ref: { $exists: true } }, 'symbol price changePercent k').lean();
-  if (!stocks.length) return null;
-  const stock = stocks[Math.floor(random() * stocks.length)];
-  const style = STYLES[styleOf(bot.username)] || STYLES.random;
-  const holding = bot.portfolio.find((p) => p.symbol === stock.symbol);
-  const held = holding?.quantity || 0;
+// One headline a bot has noticed, as the percent it takes it to mean for a company. It is
+// between a quarter of an hour and half a day old, and one in five is misread.
+const readNews = async (random, now) => {
+  const events = await MarketEvent.find({
+    startTime: { $gt: new Date(now - 12 * HOUR_MS), $lte: new Date(now - (0.25 + random() * 6) * HOUR_MS) }
+  }, 'title sectors impact moves').sort({ startTime: 1 }).lean();
+  const event = pick(events.filter((e) => Math.abs(e.impact) >= 0.5), random);
+  const sign = random() < 0.2 ? -1 : 1;
+  // A headline that names a company is about that one only
+  const named = event?.title.match(/\(([A-Z0-9.-]+)\)/)?.[1];
+  return ({ symbol, sector }) => {
+    if (!event) return 0;
+    const moved = event.moves?.find((m) => (m.symbol ? m.symbol === symbol : m.sector === sector));
+    if (event.moves?.length) return sign * (moved?.percent || 0);
+    return (named ? named === symbol : event.sectors.includes(sector)) ? sign * event.impact : 0;
+  };
+};
 
-  const size = BOTS.minTrade + random() * (BOTS.maxTrade - BOTS.minTrade);
-  let side = random() < (stock.changePercent >= 0 ? style.up : style.down) ? 'buy' : 'sell';
-  // The cap is on shares, as what a bot's shares have moved the price (k x shares), so that
-  // it holds even after the price has fallen a long way from where the company listed
-  const room = ((BOTS.maxHolding * ECONOMY.impactPerDollar) / stock.k - held) * stock.price;
-  if (side === 'buy' && room < BOTS.minTrade) side = 'sell';
-  if (side === 'sell' && !held) side = 'buy';
+// What a bot knows of each company, all of it on show to players
+const survey = async (random, now = Date.now()) => {
+  const stocks = await Stock.find({ k: { $gt: 0 } }, 'symbol sector price k status results').lean();
+  const [bars, news] = await Promise.all([
+    DailyBar.find({ date: { $gte: pricing.dayKey(new Date(now - 5 * DAY_MS)) } }, 'symbol open').sort({ date: -1 }).lean(),
+    readNews(random, now)
+  ]);
+  // Newest first, so the oldest day is the one that stays
+  const before = new Map(bars.map((b) => [b.symbol, b.open]));
+  const reports = new Map(stocks.map((s) => [s.symbol, results.describe(s, now)]));
+  const ratios = [...reports.values()].map((r) => r?.priceToEarnings).filter((ratio) => ratio > 0);
 
-  const quantity = side === 'buy'
-    ? roundShares(Math.min(size, room, fromCents(bot.cash)) / stock.price)
-    : roundShares(Math.min(size / stock.price, held));
+  return stocks.map((stock) => {
+    const { priceToEarnings: ratio, past = [] } = reports.get(stock.symbol) || {};
+    return {
+      ...stock,
+      distressed: stock.status === 'distressed',
+      // The change over the last few days, as a share of the price
+      trend: before.get(stock.symbol) > 0 ? stock.price / before.get(stock.symbol) - 1 : 0,
+      // The share of companies that cost less for their profit
+      dearness: ratio > 0 ? ratios.filter((r) => r < ratio).length / ratios.length : 0.5,
+      // How far the latest profit was from what was expected
+      surprise: past.length ? past[0].profit / past[0].expected - 1 : 0,
+      news: news(stock)
+    };
+  });
+};
+
+// How many more shares of a company a bot may buy. The cap is on shares, as what a bot's shares
+// have moved the price (k x shares), so that it holds even after the price has fallen a long
+// way from where the company listed.
+const roomFor = ({ k }, held) => (BOTS.maxHolding * ECONOMY.impactPerDollar) / k - held;
+
+const cancelOrders = async (bot, filter) => {
+  for (const { _id } of await Order.find({ ...filter, userId: bot._id, status: 'open' }, '_id').lean()) {
+    await orders.cancel(bot._id, _id);
+  }
+};
+
+const sell = async (bot, { symbol }) => {
+  const { quantity } = bot.portfolio.find((p) => p.symbol === symbol);
+  await executeTrade(bot._id, { symbol, side: 'sell', quantity });
+  await cancelOrders(bot, { symbol, side: 'sell' });
+  return { symbol, side: 'sell', quantity };
+};
+
+const buy = async (bot, companies, waiting, { keep, caution }, random) => {
+  const { limits = 0, companies: most, wants } = styleOf(bot);
+  const owned = new Map(bot.portfolio.map((p) => [p.symbol, p.quantity]));
+  for (const { symbol, quantity } of waiting) owned.set(symbol, (owned.get(symbol) || 0) + quantity);
+
+  const spare = fromCents(bot.cash) - keep - waiting.reduce((sum, o) => sum + o.price * o.quantity, 0);
+  const room = (c) => roomFor(c, owned.get(c.symbol) || 0) * c.price;
+  const company = pick(companies.filter((c) => !c.distressed && (owned.has(c.symbol) || owned.size < most)
+    && room(c) >= BOTS.minTrade && wants(c, random)), random);
+  const size = Math.min(BOTS.minTrade + random() * (1 - caution) * (BOTS.maxTrade - BOTS.minTrade), spare);
+  if (!company || size < BOTS.minTrade) return null;
+
+  const { symbol, price } = company;
+  // Rounded down, so that the cap is never passed
+  const quantity = Math.floor((Math.min(size, room(company)) / price) * PER_SHARE) / PER_SHARE;
   if (!(quantity >= 0.001)) return null;
+  const order = { symbol, side: 'buy', quantity };
+  if (random() < limits) {
+    await orders.place(bot._id, { ...order, type: 'limit', price: roundMoney(price * (0.995 - random() * 0.015)) });
+    return { ...order, type: 'limit' };
+  }
+  await executeTrade(bot._id, order);
+  return order;
+};
+
+// Puts a stop-loss under shares that have none, a random distance down and closer with caution
+const protect = async (botId, companies, caution, random) => {
+  const [bot, stops] = await Promise.all([
+    User.findById(botId, 'portfolio').lean(),
+    Order.find({ userId: botId, side: 'sell', status: 'open' }, 'symbol quantity').lean()
+  ]);
+  for (const { symbol, quantity } of bot.portfolio) {
+    const covered = stops.filter((o) => o.symbol === symbol).reduce((sum, o) => sum + o.quantity, 0);
+    const bare = roundShares(quantity - covered);
+    const price = companies.find((c) => c.symbol === symbol)?.price;
+    if (!price || bare < 0.001) continue;
+    await orders.place(botId, {
+      symbol, side: 'sell', type: 'stop', quantity: bare, price: roundMoney(price * (1 - (0.06 + random() * 0.06) * (1 - caution / 2)))
+    });
+  }
+};
+
+// Takes what a bust bot has left back into the vault and ends its account, which stays on
+// record. The news names no company and moves no price, and there is nothing left to sell.
+const close = (bot) => exclusive(() => mongoose.connection.transaction(async (session) => {
+  const user = await User.findById(bot._id).session(session);
+  await ledger.grant(user, -user.cash, 'grant', session);
+  user.goneAt = new Date();
+  await user.save({ session });
+  const { name, lesson } = styleOf(bot);
+  await MarketEvent.create([{
+    title: `A ${name} has gone bust`,
+    description: `One of the market's bot traders started with $${BOTS.cash} and lost more than ${Math.round((1 - BOTS.bustBelow) * 100)}% of it. ${lesson}`,
+    source: 'auto', endTime: new Date(Date.now() + DAY_MS)
+  }], { session });
+}));
+
+// A bust bot sells one holding each time it looks, and closes once it has none. A company that
+// has stopped trading is tried again later.
+const windUp = async (bot, held, random) => {
+  if (!bot.bustAt) await User.updateOne({ _id: bot._id }, { bustAt: new Date() });
+  await cancelOrders(bot);
+  if (held.length) return sell(bot, pick(held, random));
+  await close(bot);
+  return null;
+};
+
+// One bot looks at the market. Returns the order it placed, or null.
+const act = async (bot, random = Math.random) => {
+  const style = styleOf(bot);
+  const companies = await survey(random);
+  // What its shares would sell for now, by company. Less than a cent's worth cannot be sold.
+  const values = new Map(companies.map((c) => [
+    c.symbol, (bot.portfolio.find((p) => p.symbol === c.symbol)?.quantity || 0) * c.price * (1 - ECONOMY.spread / 2 - ECONOMY.feeRate)
+  ]));
+  const held = companies.filter((c) => values.get(c.symbol) >= 0.02);
+  const worth = fromCents(bot.cash) + [...values.values()].reduce((sum, value) => sum + value, 0);
+
+  // From 0 with all its money to 1 when it is about to go bust. A worried bot buys less at a
+  // time, keeps more cash, and gives up sooner on shares that have lost money.
+  const caution = Math.max(0, Math.min(1, (1 - worth / BOTS.cash) / (1 - BOTS.bustBelow)));
+  const keep = worth * (BOTS.keepCash + caution * (BOTS.keepCashWorried - BOTS.keepCash));
+  const hurts = ({ symbol }) => values.get(symbol)
+    < fromCents(bot.portfolio.find((p) => p.symbol === symbol).cost) * (0.5 + 0.4 * caution);
+
+  // One with more companies than it should have sells one at a time, and buys nothing meanwhile
+  const tooMany = held.length > style.companies;
+  const dropped = held.filter((c) => hurts(c) || style.drops(c, random));
+  const unwanted = tooMany ? held.filter((c) => !style.wants(c, random)) : [];
+  const leaving = pick([dropped, unwanted, tooMany ? held : []].find((list) => list.length) || [], random);
 
   try {
-    await executeTrade(bot._id, { symbol: stock.symbol, side, quantity });
+    if (bot.bustAt || worth < BOTS.cash * BOTS.bustBelow) return await windUp(bot, held, random);
+    // A limit order that has waited two days is given up
+    const waiting = [];
+    for (const order of await Order.find({ userId: bot._id, side: 'buy', status: 'open' }).lean()) {
+      if (Date.now() - order.createdAt > 2 * DAY_MS) await orders.cancel(bot._id, order._id);
+      else waiting.push(order);
+    }
+    let placed = null;
+    if (leaving) placed = await sell(bot, leaving);
+    else if (!tooMany) placed = await buy(bot, companies, waiting, { keep, caution }, random);
+    // Not before it is down to its usual number, or one bad day would sell everything at once
+    if (style.stops && !tooMany) await protect(bot._id, companies, caution, random);
+    return placed;
   } catch (error) {
     // A halted company or too little cash just means no trade this time
     if (!error.status) throw error;
     return null;
   }
-  return { symbol: stock.symbol, side, quantity };
-};
-
-// A bot that has lost half its money is brought back to where it began
-const topUp = async (bot) => {
-  const worth = fromCents(bot.cash + bot.portfolio.reduce((sum, p) => sum + p.cost, 0));
-  if (worth < BOTS.cash / 2) await fund(bot, toCents(BOTS.cash - worth));
 };
 
 // Called once for every tick of the market
 const maybeRun = async (random = Math.random) => {
   if (pricing.isLive() || process.env.BOTS === 'false') return null;
-  if (await User.countDocuments({ role: 'bot' }) < BOTS.count) await ensure();
-  if (random() >= BOTS.actChance) return null;
-  const bots = await User.find({ role: 'bot' }).lean();
-  if (!bots.length) return null;
-  const bot = bots[Math.floor(random() * bots.length)];
-  await topUp(bot);
-  return act(await User.findById(bot._id).lean(), random);
+  if (await User.countDocuments({ role: 'bot', goneAt: null }) < BOTS.count) await ensure(random);
+  const bots = await User.find({ role: 'bot', goneAt: null }, 'username bustAt').lean();
+  const chosen = pick(bots, random);
+  if (!chosen) return null;
+  const looks = chosen.bustAt ? BOTS.bustLooks : styleOf(chosen).looks;
+  if (random() >= (looks * bots.length * MARKET.tickMs) / DAY_MS) return null;
+  return act(await User.findById(chosen._id).lean(), random);
 };
 
-module.exports = { ensure, act, maybeRun, STYLES };
+module.exports = { ensure, act, maybeRun, survey, STYLES };
