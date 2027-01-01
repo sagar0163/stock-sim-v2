@@ -133,18 +133,20 @@ window.Floor = (() => {
             half: g.measureText(sector).width / 2 + 6
           };
         });
-        for (const label of labels()) {
-          for (const { stock, body } of items) {
-            if (stock.sector === label.sector) continue;
-            const dx = body.x - Math.max(label.x - label.half, Math.min(label.x + label.half, body.x));
-            const dy = body.y - Math.max(label.y - 12, Math.min(label.y + 5, body.y));
-            const distance = Math.hypot(dx, dy);
-            const overlap = body.r + 3 - distance;
-            if (overlap <= 0) continue;
-            body.vx += distance ? (dx / distance) * overlap * 0.1 : 0;
-            body.vy += distance ? (dy / distance) * overlap * 0.1 : -overlap * 0.1;
+        // Calls `push` with how far, and which way, each bubble lies over another sector's name
+        const offNames = (push) => {
+          for (const label of labels()) {
+            for (const { stock, body } of items) {
+              if (stock.sector === label.sector) continue;
+              const dx = body.x - Math.max(label.x - label.half, Math.min(label.x + label.half, body.x));
+              const dy = body.y - Math.max(label.y - 12, Math.min(label.y + 5, body.y));
+              const distance = Math.hypot(dx, dy);
+              const overlap = body.r + 3 - distance;
+              if (overlap > 0) push(body, distance ? (dx / distance) * overlap : 0, distance ? (dy / distance) * overlap : -overlap);
+            }
           }
-        }
+        };
+        offNames((body, x, y) => { body.vx += x * 0.1; body.vy += y * 0.1; });
 
         // The frame clock can trail performance.now(), so ages are never negative
         waves = waves.filter((w) => time - w.at < 1500);
@@ -177,6 +179,7 @@ window.Floor = (() => {
         }
         // The pushes above are gentle. What still overlaps is moved apart, so names stay readable.
         for (let pass = 0; pass < 4; pass++) {
+          offNames((body, x, y) => { body.x += x / 2; body.y += y / 2; inside(body); });
           for (let i = 0; i < items.length; i++) {
             for (let j = i + 1; j < items.length; j++) {
               const a = items[i].body;
@@ -194,6 +197,10 @@ window.Floor = (() => {
         }
 
         g.textAlign = 'center';
+        // Names first, so that they never cover a company's figures
+        g.font = '12px Ubuntu, system-ui, sans-serif';
+        g.fillStyle = colors.muted;
+        for (const { sector, x, y } of labels()) g.fillText(sector, x, y);
         for (const { stock, body } of items) {
           const change = stock.changePercent || 0;
           const color = change > 0 ? colors.up : change < 0 ? colors.down : colors.muted;
@@ -219,14 +226,6 @@ window.Floor = (() => {
           g.fillText(stock.symbol, body.x, body.y);
           g.font = `${Math.max(10, body.r * 0.3)}px ui-monospace, monospace`;
           g.fillText(percent(change), body.x, body.y + Math.max(13, body.r * 0.42));
-        }
-
-        g.font = '12px Ubuntu, system-ui, sans-serif';
-        for (const { sector, x, y, half } of labels()) {
-          g.fillStyle = colors.bg;
-          g.fillRect(x - half, y - 12, half * 2, 17);
-          g.fillStyle = colors.muted;
-          g.fillText(sector, x, y);
         }
       };
 
@@ -287,7 +286,8 @@ window.Floor = (() => {
   const CallChart = {
     props: {
       history: { type: Array, required: true }, // recent prices, oldest first
-      call: { type: Object, default: null }
+      call: { type: Object, default: null },
+      empty: { type: String, default: 'Price history will appear as the market moves.' } // shown while there is no chart
     },
     emits: ['predict'],
     setup(props, { emit }) {
@@ -321,7 +321,8 @@ window.Floor = (() => {
         if (past.length < 2) {
           g.fillStyle = colors.muted;
           g.font = '13px Ubuntu, system-ui, sans-serif';
-          g.fillText('Price history will appear as the market moves.', 8, 24);
+          g.textAlign = 'left';
+          g.fillText(props.empty, 8, 24);
           return;
         }
         const actual = props.call ? props.call.actual.map((a) => a.price) : [];
@@ -361,8 +362,9 @@ window.Floor = (() => {
 
         const current = actual.length ? actual[actual.length - 1] : props.history[props.history.length - 1] ?? past[past.length - 1];
         const from = past[past.length - 1];
-        const color = (actual.length ? current >= from : from >= past[0]) ? colors.up : colors.down;
-        path(past.map((price, i) => [shape.x(i), shape.y(price)]), color, 2.5);
+        // Neutral, because these few minutes can go the other way from the day's figure above the chart
+        const color = colors.text;
+        path(past.map((price, i) => [shape.x(i), shape.y(price)]), colors.muted, 2.5);
 
         const points = draft.value || props.call?.points;
         if (points) {
@@ -388,7 +390,7 @@ window.Floor = (() => {
         g.fill();
       };
 
-      watch(() => [props.history, props.call, props.call?.actual.length, draft.value], draw, { flush: 'post' });
+      watch(() => [props.history, props.call, props.call?.actual.length, draft.value, props.empty], draw, { flush: 'post' });
       const light = window.matchMedia('(prefers-color-scheme: light)');
 
       const sketch = (event) => {
@@ -460,6 +462,7 @@ window.Floor = (() => {
       side: { type: String, required: true },
       symbol: { type: String, required: true },
       max: { type: Number, required: true },
+      min: { type: Number, default: 0.001 }, // where the amount starts; never more than max
       // What an order for a number of shares comes to, fee included
       cost: { type: Function, required: true },
       // Why trading is not possible at all just now
@@ -477,7 +480,8 @@ window.Floor = (() => {
 
       const step = () => {
         progress.value = Math.min(1, (performance.now() - started) / HOLD_MS);
-        amount.value = Math.min(props.max, Math.max(0.001, Math.floor(props.max * progress.value ** 1.7 * 1000) / 1000));
+        const least = Math.min(props.max, Math.max(0.001, props.min));
+        amount.value = Math.min(props.max, Math.floor((least + (props.max - least) * progress.value ** 1.7) * 1000 + 1e-6) / 1000);
         frame = requestAnimationFrame(step);
       };
       const cancel = () => {

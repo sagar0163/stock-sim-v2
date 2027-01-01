@@ -25,17 +25,24 @@ const linePath = (values, width, height, pad = 2, bounds = values) => {
     .join('');
 };
 
-// The range a small chart covers: at least 1% of the price, around the middle
+// The range a chart of prices covers: at least 1% of the price, around the middle
 const flatEnough = (values) => {
   const middle = (Math.max(...values) + Math.min(...values)) / 2;
   return [...values, middle * 0.995, middle * 1.005];
+};
+// The part of a full order's cost that comes back out of it: the spread once, the fee twice
+const roundTripPercent = (costs) => (costs.spread + 2 * costs.feeRate) * 100;
+// Short enough for the side of a chart; the currency is shown beside the main price
+const axisPrice = (price) => {
+  const n = Currency.shown(price);
+  return n.toFixed(n >= 10000 ? 0 : n >= 1000 ? 1 : 2);
 };
 const SparkLine = {
   props: { values: { type: Array, default: () => [] } },
   setup: (props) => () => {
     if (props.values.length < 2) return h('svg', { class: 'spark', 'aria-hidden': 'true' });
-    const direction = trend(props.values[props.values.length - 1] - props.values[0]);
-    return h('svg', { class: ['spark', direction], viewBox: '0 0 120 36', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+    // Drawn in a neutral colour: it covers the last few minutes, and the figure beside it covers the day
+    return h('svg', { class: 'spark', viewBox: '0 0 120 36', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       // A price that moved by a cent or two is drawn nearly flat, not stretched to fill the height
       [h('path', { d: linePath(props.values, 120, 36, 2, flatEnough(props.values)) })]);
   }
@@ -45,12 +52,16 @@ const LoadingBlock = { setup: () => () => h('div', { class: 'skeleton tall', rol
 
 // Points are { price, timestamp }; daily ones also carry the average of all companies
 const PriceChart = {
-  props: { points: { type: Array, default: () => [] }, daily: Boolean },
+  // `cost` is what buying and then selling loses, in percent; `empty` says why there is no chart yet
+  props: {
+    points: { type: Array, default: () => [] }, daily: Boolean, cost: { type: Number, default: 0 },
+    empty: { type: String, default: 'Price history will appear as the market moves.' }
+  },
   setup(props) {
     const hover = ref(null);
     return () => {
       const points = props.points;
-      if (points.length < 2) return h('p', { class: 'muted chart-empty' }, 'Price history will appear as the market moves.');
+      if (points.length < 2) return h('p', { class: 'muted chart-empty', role: 'status' }, props.empty);
       const values = points.map((p) => p.price);
       const low = Math.min(...values);
       const high = Math.max(...values);
@@ -58,8 +69,14 @@ const PriceChart = {
       const market = props.daily && points.every((p) => p.market > 0)
         ? points.map((p) => (values[0] * p.market) / points[0].market)
         : null;
-      const bounds = market ? [...values, ...market] : values;
+      // A move of a fraction of a percent is drawn as the small thing it is
+      const bounds = flatEnough(market ? [...values, ...market] : values);
       const path = linePath(values, 600, 200, 4, bounds);
+      const bottom = Math.min(...bounds);
+      const marks = [5 / 6, 1 / 2, 1 / 6].map((part) => ({
+        y: 196 - part * 192, price: bottom + part * (Math.max(...bounds) - bottom)
+      }));
+      const moved = Math.abs(values[values.length - 1] / values[0] - 1) * 100;
       const change = (list) => signedPercent((list[list.length - 1] / list[0] - 1) * 100);
       const direction = trend(values[values.length - 1] - values[0]);
       const index = hover.value === null ? values.length - 1 : Math.min(hover.value, values.length - 1);
@@ -77,16 +94,18 @@ const PriceChart = {
           h('span', `${time(points[index])} · ${money(values[index])}`),
           h('span', `Low ${money(low)} · High ${money(high)}`)
         ]),
-        h('svg', {
+        h('div', { class: 'chart-plot' }, [h('svg', {
           viewBox: '0 0 600 200', preserveAspectRatio: 'none', role: 'img',
           'aria-label': `Price from ${money(values[0])} to ${money(values[values.length - 1])}, ${change(values)}. Low ${money(low)}, high ${money(high)}.`,
           onPointermove: track, onPointerdown: track, onPointerleave: () => { hover.value = null; }
         }, [
+          ...marks.map(({ y }) => h('line', { class: 'rule', x1: 0, x2: 600, y1: y, y2: y })),
           h('path', { class: 'area', d: `${path}L596,200L4,200Z` }),
           h('path', { class: 'line', d: path }),
           market ? h('path', { class: 'market-line', d: linePath(market, 600, 200, 4, bounds) }) : null,
           hover.value === null ? null : h('line', { class: 'cursor', x1: x, x2: x, y1: 0, y2: 200 })
-        ]),
+        ]), h('div', { class: 'chart-prices', 'aria-hidden': 'true' },
+          marks.map(({ y, price }) => h('span', { style: { top: `${y / 2}%` } }, axisPrice(price))))]),
         h('div', { class: 'chart-axis' }, [
           h('span', time(points[0])),
           // The line is coloured by this, which can differ from the day's change shown above it
@@ -96,7 +115,10 @@ const PriceChart = {
         market ? h('div', { class: 'chart-meta' }, [
           h('span', `This company ${change(values)}`),
           h('span', `All companies (dashed) ${change(market)}`)
-        ]) : null
+        ]) : null,
+        moved < props.cost
+          ? h('small', { class: 'muted' }, `A small move: less than the ${props.cost.toFixed(1)}% it costs to buy and then sell.`)
+          : null
       ]);
     };
   }
@@ -134,7 +156,8 @@ createApp({
     let toastId = 0;
     const toast = (message, kind = 'info') => {
       const id = ++toastId;
-      toasts.value.push({ id, message, kind });
+      // The same message again takes the place of the first, rather than piling up
+      toasts.value = [...toasts.value.filter((t) => t.message !== message || t.kind !== kind), { id, message, kind }];
       setTimeout(() => { toasts.value = toasts.value.filter((t) => t.id !== id); }, kind === 'error' ? 7000 : 4500);
     };
 
@@ -153,6 +176,7 @@ createApp({
       awards.value = [];
       Object.assign(lessons, { data: null, result: null });
       menuOpen.value = false;
+      for (const key of Object.keys(errors)) delete errors[key];
     };
 
     const api = async (path, { method = 'GET', body } = {}) => {
@@ -184,14 +208,36 @@ createApp({
     };
 
     const report = (error) => { if (!error.silent) toast(error.message, 'error'); };
+    // What each screen loads. When one of these fails the screen says so and offers to try again;
+    // anything else is reported in a message.
+    const SECTIONS = {
+      dashboard: ['stocks', 'portfolio', 'news', 'awards', 'lessons'],
+      market: ['stocks'],
+      portfolio: ['portfolio', 'orders', 'short'],
+      leaderboard: ['ranks', 'economy'],
+      watchlist: ['stocks', 'watchlist'],
+      history: ['history', 'reasons'],
+      news: ['news', 'calendar'],
+      awards: ['lessons', 'awards'],
+      bank: ['bank', 'portfolio'],
+      shop: ['shop'],
+      admin: ['stocks', 'news']
+    };
+    const errors = reactive({});
+    const failed = computed(() => SECTIONS[view.value].filter((key) => errors[key]));
+    const turns = {};
     const run = async (key, task) => {
+      const turn = turns[key] = (turns[key] || 0) + 1;
       loading[key] = true;
       try {
         await task();
+        if (turn === turns[key]) delete errors[key];
       } catch (error) {
-        report(error);
+        const onScreen = SECTIONS[view.value].includes(key);
+        if (!error.silent && error.status !== 401 && turn === turns[key]) errors[key] = error.message;
+        if (!onScreen || error.status === 401) report(error);
       } finally {
-        loading[key] = false;
+        if (turn === turns[key]) loading[key] = false;
       }
     };
 
@@ -315,7 +361,9 @@ createApp({
       const pnl = round(value - data.initialBalance);
       const daily = round(value - startOfDay);
       return {
-        value, cash: data.balance, pnl, daily,
+        value, cash: data.balance, pnl, daily, savings: data.savings || 0, debt: data.debt || 0,
+        // What closing the short positions now would give back. It can fall below nothing.
+        locked: round(shorts.value.reduce((sum, s) => sum + s.value, 0)),
         pnlPercent: (pnl / data.initialBalance) * 100,
         dailyPercent: startOfDay ? (daily / startOfDay) * 100 : 0,
         canReset: value < data.resetThreshold && !data.nextResetAt,
@@ -326,16 +374,29 @@ createApp({
 
     const PALETTE = ['#ffc247', '#5ee6a0', '#6cc4d6', '#ff9d6b', '#c9d86a', '#e6a1b8', '#7d8c84'];
     const allocation = computed(() => {
-      if (!totals.value?.value) return [];
+      if (!totals.value) return [];
+      const { cash, savings, locked } = totals.value;
       const top = holdings.value.slice(0, 5).map((p) => ({ label: p.symbol, value: p.currentValue }));
       const rest = holdings.value.slice(5).reduce((sum, p) => sum + p.currentValue, 0);
       if (rest) top.push({ label: 'Others', value: rest });
-      top.push({ label: 'Cash', value: totals.value.cash });
-      return top.map((part, i) => ({
-        ...part,
-        color: part.label === 'Cash' ? PALETTE[6] : PALETTE[i],
-        percent: (part.value / totals.value.value) * 100
-      }));
+      const parts = top.map((part, i) => ({ ...part, fill: { background: PALETTE[i] } }));
+      parts.push({ label: 'Cash', value: cash, fill: { background: PALETTE[6] } });
+      // Money put aside has the colour of cash, with stripes
+      const stripes = (angle) => ({ background: `repeating-linear-gradient(${angle}deg, ${PALETTE[6]} 0 3px, var(--surface-2) 3px 6px)` });
+      if (savings > 0) parts.push({ label: 'Savings', value: savings, fill: stripes(45) });
+      if (locked > 0) parts.push({ label: 'Locked for shorts', value: locked, fill: stripes(90) });
+      // Shares of everything the player has, so that the bar is always full. What is owed is listed under it.
+      const whole = parts.reduce((sum, part) => sum + part.value, 0);
+      return whole > 0 ? parts.map((part) => ({ ...part, percent: (part.value / whole) * 100 })) : [];
+    });
+    const owed = computed(() => round((totals.value?.debt || 0) + Math.max(0, -(totals.value?.locked || 0))));
+    // Under a tenth of a percent apart is a tie
+    const verdict = computed(() => {
+      const c = portfolio.value?.comparison;
+      if (!c) return '';
+      const ahead = c.yourPercent - c.marketPercent;
+      if (Math.abs(ahead) < 0.1) return 'About the same as doing nothing so far.';
+      return ahead > 0 ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.';
     });
 
     const confirmReset = ref(false);
@@ -427,7 +488,8 @@ createApp({
     });
 
     const loadRanks = (period = ranks.period) => run('ranks', async () => {
-      ranks.period = period;
+      // One period's list is never shown under another's name
+      if (period !== ranks.period) Object.assign(ranks, { period, entries: [], mine: null });
       const [board, mine] = await Promise.all([
         api('/leaderboard?period=' + period),
         api('/leaderboard/my-rank?period=' + period)
@@ -526,7 +588,7 @@ createApp({
 
     // ---------- the floor ----------
     // `open` matters only on phones, where the company's panel is a sheet over the map
-    const stage = reactive({ symbol: null, history: [], busy: false, open: false });
+    const stage = reactive({ symbol: null, history: [], busy: false, open: false, loading: false, problem: '' });
     const stageClose = ref(null);
     const openStage = async () => {
       if (!window.matchMedia('(max-width: 800px)').matches) return;
@@ -550,11 +612,13 @@ createApp({
       const k = spread ? stock.k || 0 : 0;
       const direction = side === 'buy' ? 1 : -1;
       const units = k ? (direction * Math.expm1(direction * k * quantity)) / k : quantity;
-      const gross = stock.price * units * (1 + (direction * spread) / 2);
-      const fee = gross * feeRate;
+      // In whole cents, rounded against the player as the server does. On a tiny order that is a large part of it.
+      const exact = stock.price * units * (1 + (direction * spread) / 2) * 100;
+      const gross = direction > 0 ? Math.ceil(exact - 1e-6) : Math.floor(exact + 1e-6);
+      const fee = feeRate ? Math.max(0, Math.ceil(gross * feeRate - 1e-6)) : 0;
       return {
-        total: round(gross + direction * fee),
-        fee: round(fee),
+        total: (gross + direction * fee) / 100,
+        fee: fee / 100,
         priceAfter: round(stock.price * Math.exp(direction * k * quantity))
       };
     };
@@ -565,8 +629,12 @@ createApp({
       if (!stock || !portfolio.value || stock.halted) return 0;
       const limit = portfolio.value.positionLimit;
       const room = limit ? limit - investedIn(stock.symbol) : Infinity;
-      return Math.max(0, Math.floor(((Math.min(portfolio.value.balance, room) * 0.995) / stock.price) * 1000) / 1000);
+      return Math.max(0, Math.floor(((Math.min(portfolio.value.balance, room) * 0.995 - 0.02) / stock.price) * 1000) / 1000);
     };
+    // The least a held button orders, in dollars. Under this, rounding to whole cents costs more than the trade teaches.
+    // Smaller amounts can still be typed.
+    const SMALLEST_HOLD = 5;
+    const holdMin = computed(() => (focused.value ? Math.ceil((SMALLEST_HOLD / focused.value.price) * 1000) / 1000 : 0));
     // The worst total the player accepts: half a percent from what they were shown
     const worstFor = (side, total) => round(side === 'buy' ? total * 1.005 + 0.02 : Math.max(0, total * 0.995 - 0.02));
 
@@ -578,11 +646,12 @@ createApp({
     const loadStage = async () => {
       const { symbol } = stage;
       if (!symbol) return;
+      Object.assign(stage, { loading: true, problem: '' });
       try {
         const stock = await api('/stocks/' + encodeURIComponent(symbol));
-        if (stage.symbol === symbol) stage.history = stock.priceHistory.slice(-360);
+        if (stage.symbol === symbol) Object.assign(stage, { history: stock.priceHistory.slice(-360), loading: false });
       } catch (error) {
-        report(error);
+        if (!error.silent && stage.symbol === symbol) Object.assign(stage, { problem: error.message, loading: false });
       }
     };
     const focus = (symbol) => {
@@ -647,7 +716,7 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null });
+    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, loading: false, problem: '' });
     // days is 0 for the last half hour, which follows live prices
     const chartPoints = computed(() => (trade.days
       ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
@@ -720,17 +789,24 @@ createApp({
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
       if (!dialog.value.open) dialog.value.showModal();
       loadPortfolio();
+      loadTrade();
+    };
+    const loadTrade = async () => {
+      const { symbol } = trade;
+      Object.assign(trade, { loading: true, problem: '' });
       try {
         const [stock, daily] = await Promise.all([
           api('/stocks/' + encodeURIComponent(symbol)),
           api(`/stocks/${encodeURIComponent(symbol)}/daily`)
         ]);
-        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily, dividend: stock.dividend, results: stock.results });
+        if (trade.symbol === symbol) Object.assign(trade, { history: stock.priceHistory, daily, dividend: stock.dividend, results: stock.results, loading: false });
       } catch (error) {
-        report(error);
+        if (!error.silent && trade.symbol === symbol) Object.assign(trade, { problem: error.message, loading: false });
       }
     };
     const closeTrade = () => { dialog.value?.close(); trade.symbol = null; };
+    // The browser reports a closed panel a moment later, when the next company may already be open in it
+    const tradeClosed = () => { if (!dialog.value?.open) trade.symbol = null; };
 
     // The request id stays the same for retries of one confirmed order
     const reviewOrder = () => {
@@ -760,8 +836,10 @@ createApp({
     });
 
     const sendOrder = async ({ side, symbol, quantity, requestId, worstTotal, reason }, onFilled) => {
-      const priceBefore = quotes[symbol]?.price;
-      const priceAfter = orderValue(quotes[symbol], side, quantity).priceAfter;
+      const before = quotes[symbol];
+      const priceBefore = before?.price;
+      const { priceAfter } = orderValue(before, side, quantity);
+      const sellBack = orderValue(before && { ...before, price: priceAfter }, 'sell', quantity).total;
       const averageCost = holdings.value.find((p) => p.symbol === symbol)?.avgPrice;
       const data = await api('/portfolio/' + side, { method: 'POST', body: { symbol, quantity, requestId, worstTotal, reason: side === 'buy' ? reason : undefined } });
       user.value.balance = data.balance;
@@ -769,7 +847,7 @@ createApp({
       await refreshAfterTrade();
       const held = holdings.value.find((p) => p.symbol === symbol);
       note.value = Learn.tradeNote({
-        side, transaction: data.transaction, priceBefore, priceAfter, averageCost, money,
+        side, transaction: data.transaction, priceBefore, priceAfter, averageCost, sellBack, money,
         costs: market.costs,
         share: held && totals.value?.value ? (held.currentValue / totals.value.value) * 100 : 0
       });
@@ -841,6 +919,11 @@ createApp({
       admin: loadNews
     };
     const refreshView = () => { if (token.value) loaders[view.value]?.(); };
+    // Also loads what the screen shows but does not itself ask for
+    const retry = () => {
+      if (errors.stocks && view.value !== 'market') loadStocks();
+      refreshView();
+    };
     const refresh = () => {
       loadStocks();
       loadPortfolio();
@@ -927,19 +1010,19 @@ createApp({
     });
 
     return {
-      token, user, booting, view, views, go, menuOpen, connected, market, loading, toasts,
+      token, user, booting, view, views, go, menuOpen, connected, market, loading, errors, failed, retry, toasts,
       auth, submitAuth, logout,
       filters, stockList, shownCount, sectorOptions, quotes,
-      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy, centralRate,
+      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, holdMin, buyCost, sellCost, focus, loadStage, economy, centralRate,
       predictions, prediction, onPredict, lean, holdOrder,
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
-      portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, confirmReset, resetAccount,
+      portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, owed, verdict, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
       ranks, loadRanks, allRanks, awards, awardsTab, earnedCount, challenges, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
-      trade, dialog, reviewBox, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
-      note, newsNote, calendar, allResults, shortThis, concentration, chartPoints,
+      trade, dialog, reviewBox, selected, held, maxQuantity, estimate, tradeProblem, openTrade, loadTrade, closeTrade, tradeClosed, reviewOrder, confirmOrder,
+      note, newsNote, calendar, allResults, shortThis, concentration, chartPoints, roundTripPercent,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
       money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
     };
