@@ -397,10 +397,14 @@
         <!-- News -->
         <section v-if="view === 'news'">
           <h2>Market news</h2>
+          <details v-if="calendar.length" class="card versus">
+            <summary>Results calendar</summary>
+            <div v-for="c in calendar" :key="c.symbol" class="line"><span><button class="link" @click="openTrade(c.symbol)">{{ c.symbol }}</button> {{ c.name }}</span><span class="muted">{{ c.date }} · expected {{ money(c.expectedProfit) }}</span></div>
+          </details>
           <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game, and they move prices. Bigger stories come in parts over a few days: a hint, a report, then how it ended. Not every hint comes true.</p>
           <article v-for="n in news" :key="n._id" class="card news">
             <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
-            <p>{{ n.description }}</p>
+            <p>{{ localize(n.description) }}</p>
             <p class="meaning">{{ newsNote(n) }}</p>
             <small class="muted">{{ when(n.startTime) }}<template v-if="n.sectors.length"> · {{ n.sectors.join(', ') }}</template><template v-if="n.impact"> · <span :class="trend(n.impact)">{{ signedPercent(n.impact) }}</span></template></small>
           </article>
@@ -591,6 +595,15 @@
             <button class="icon-btn" aria-label="Close" @click="closeTrade">✕</button>
           </div>
         </div>
+        <details v-if="trade.results" class="results">
+          <summary>Results due {{ trade.results.nextDate }} · expected profit {{ money(trade.results.expectedProfit) }} a share</summary>
+          <p class="muted">The price moves on the surprise: how the profit compares with what was expected. Nobody knows which way it will go.</p>
+          <p class="muted">Price to earnings: <strong>{{ trade.results.priceToEarnings ?? '—' }}</strong> (the price divided by a year's profit a share).</p>
+          <div v-for="r in trade.results.past" :key="r.date" class="line">
+            <span>{{ r.date }} · sales {{ money(r.sales) }}, profit {{ money(r.profit) }} <span class="muted">(expected {{ money(r.expected) }})</span></span>
+            <span :class="trend(r.movePercent)">{{ signedPercent(r.movePercent) }}</span>
+          </div>
+        </details>
         <p v-if="trade.dividend" class="muted">Pays a dividend of {{ trade.dividend.yearlyPercent }}% a game year ({{ market.gameYearDays }} days), a quarter of it next on {{ trade.dividend.nextDate }}. The price drops by the same amount that day.</p>
         <div><span class="big">{{ money(selected.price) }}</span> <span :class="trend(selected.changePercent)">{{ arrow(selected.changePercent) }} {{ signedPercent(selected.changePercent) }} today</span></div>
         <div class="tabs ranges" role="group" aria-label="Chart period">

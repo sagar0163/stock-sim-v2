@@ -4,6 +4,7 @@ const Stock = require('../models/Stock');
 const pricing = require('../services/pricing');
 const history = require('../services/historyService');
 const dividends = require('../services/dividendService');
+const results = require('../services/resultsService');
 const { MARKET } = require('../config/game');
 const { LIST_FIELDS } = require('../services/marketSimulator');
 const { HttpError, asyncHandler } = require('../utils/errors');
@@ -119,7 +120,7 @@ router.get('/:symbol', asyncHandler(async (req, res) => {
   if (!stock) {
     throw new HttpError(404, 'Stock not found');
   }
-  res.json({ ...stock, dividend: dividends.describe(stock) });
+  res.json({ ...stock, dividend: dividends.describe(stock), results: results.describe(stock) });
 }));
 
 module.exports = router;

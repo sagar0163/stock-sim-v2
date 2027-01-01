@@ -54,6 +54,13 @@ const stockSchema = new mongoose.Schema({
   },
   // The last quarter a dividend was dealt with, and what reinvesting them all would have added
   dividendPeriod: Number,
+  // Quarterly results: what is expected next, and what was reported before
+  results: {
+    type: new mongoose.Schema({
+      period: Number, expected: Number, margin: Number,
+      past: [{ _id: false, date: String, sales: Number, profit: Number, expected: Number, movePercent: Number }]
+    }, { _id: false })
+  },
   totalReturn: { type: Number, default: 1 },
   dayDate: {
     type: String,

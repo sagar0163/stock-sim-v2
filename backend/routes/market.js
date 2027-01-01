@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const results = require('../services/resultsService');
 const MarketEvent = require('../models/MarketEvent');
 const Stock = require('../models/Stock');
 const marketSimulator = require('../services/marketSimulator');
@@ -26,6 +27,11 @@ router.get('/status', (req, res) => {
     startingBalance: STARTING_BALANCE, gameYearDays: GAME_YEAR_DAYS, usdInr: USD_INR_RATE
   });
 });
+
+// Which companies report their results next
+router.get('/calendar', asyncHandler(async (req, res) => {
+  res.json({ calendar: await results.calendar() });
+}));
 
 // The central bank's policy rate and rules
 router.get('/central-bank', asyncHandler(async (req, res) => {
