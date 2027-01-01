@@ -113,7 +113,7 @@ describe('market', () => {
   });
 
   it('answers bad list requests with a 400', async () => {
-    for (const query of ['page=-1', 'page=1.5', 'limit=0', 'limit=601', 'sort=__proto__', 'sector[$ne]=x']) {
+    for (const query of ['page=-1', 'page=1.5', 'limit=0', 'limit=601', 'sort=__proto__', 'sector=a&sector=b']) {
       assert.equal((await t.request(`/api/stocks?${query}`)).status, 400, query);
     }
     assert.equal((await t.request('/api/stocks/%24where')).status, 400);

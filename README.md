@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-3.0.0-blue.svg" alt="Version">
-  <img src="https://img.shields.io/badge/node-20+-green.svg" alt="Node">
+  <img src="https://img.shields.io/badge/node-26+-green.svg" alt="Node">
   <img src="https://img.shields.io/badge/license-MIT-orange.svg" alt="License">
 </p>
 
@@ -31,7 +31,7 @@ Virtual stock trading game with real-time market simulation. No real money is in
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 26+
 - MongoDB 6+ running as a replica set (local or Atlas)
 
 ### MongoDB replica set
@@ -83,6 +83,10 @@ Only administrators can create or end market events. Register in the app, then:
 cd backend
 npm run admin -- promote you@example.com
 ```
+
+### Upgrading MongoDB
+
+Docker Compose now runs MongoDB 8. It cannot open data written by MongoDB 6 directly. To keep an existing game, change the image to `mongo:7`, start it, run `db.adminCommand({ setFeatureCompatibilityVersion: '7.0', confirm: true })` in `mongosh`, then change the image back to `mongo:8`. To start afresh instead, remove the volume with `docker compose down -v`, which deletes all game data.
 
 ## Upgrading from 2.0
 
