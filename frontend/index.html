@@ -67,7 +67,7 @@
           <span class="pill" :class="connected ? 'ok' : 'warn'" role="status">{{ connected ? '● Live updates' : '○ Reconnecting…' }}</span>
           <span class="pill">{{ market.mode === 'live' ? 'Market prices' : 'Simulated prices' }}</span>
         </div>
-        <div class="cash"><span class="muted">Cash</span> <strong>{{ money(portfolio ? portfolio.balance : user.balance) }}</strong></div>
+        <div class="cash"><select class="currency" :value="currency.code" @change="chooseCurrency($event.target.value)" aria-label="Currency"><option value="USD">$ USD</option><option value="INR">₹ INR</option></select> <span class="muted">Cash</span> <strong>{{ money(portfolio ? portfolio.balance : user.balance) }}</strong></div>
       </header>
 
       <main id="content" ref="content" tabindex="-1">
@@ -272,7 +272,7 @@
             </div>
             <details v-if="orders.closed.length">
               <summary>Finished orders</summary>
-              <p v-for="o in orders.closed" :key="o._id" class="muted">{{ orderText(o) }} — {{ o.status === 'filled' ? 'done at ' + money(o.filledPrice) : o.status === 'failed' ? 'not carried out: ' + o.reason : 'cancelled' }}</p>
+              <p v-for="o in orders.closed" :key="o._id" class="muted">{{ orderText(o) }} — {{ o.status === 'filled' ? 'done at ' + money(o.filledPrice) : o.status === 'failed' ? 'not carried out: ' + localize(o.reason) : 'cancelled' }}</p>
             </details>
             <p class="glossary muted">What do these mean? <term name="limit"></term> <term name="stop"></term></p>
           </div>
@@ -455,7 +455,7 @@
               </select>
             </label>
             <h3>Savings</h3>
-            <label>Amount <input type="number" inputmode="decimal" min="0.01" step="0.01" v-model.number="bank.save"></label>
+            <label>Amount <money-input v-model="bank.save"></money-input></label>
             <div class="line">
               <button class="btn primary" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('deposit', { bank: bank.chosen, amount: bank.save })">Save it</button>
               <button class="btn" :disabled="bank.busy || !(bank.save > 0)" @click="bankAction('withdraw', { bank: bank.chosen, amount: bank.save })">Take it out</button>
@@ -467,7 +467,7 @@
             <h3>Your loan</h3>
             <p>You owe <strong>{{ money(bank.mine.loan.debt) }}</strong> to {{ bankName(bank.mine.loan.bank) }}. {{ bank.mine.loan.quantity }} {{ bank.mine.loan.symbol }} shares are pledged, now worth {{ money(bank.mine.loan.pledgedValue) }}.</p>
             <p v-if="bank.mine.loan.warnedAt" class="down" role="alert">Your shares have fallen too far. Repay part of the loan now, or some of them will be sold.</p>
-            <label>Repay <input type="number" inputmode="decimal" min="0.01" step="0.01" v-model.number="bank.repay"></label>
+            <label>Repay <money-input v-model="bank.repay"></money-input></label>
             <button class="btn primary" :disabled="bank.busy || !(bank.repay > 0)" @click="bankAction('repay', { amount: bank.repay })">Repay</button>
           </div>
           <div v-else-if="bank.banks.length && bank.limits" class="card form">
@@ -480,7 +480,7 @@
                 </select>
               </label>
               <label>How many <input type="number" inputmode="decimal" min="0.001" step="0.001" v-model.number="bank.quantity"></label>
-              <label>Amount to borrow <input type="number" inputmode="decimal" :min="bank.limits.min" step="0.01" v-model.number="bank.borrow"></label>
+              <label>Amount to borrow <money-input v-model="bank.borrow" :min="bank.limits.min"></money-input></label>
               <button class="btn primary" :disabled="bank.busy || !bank.pledge || !(bank.quantity > 0) || !(bank.borrow > 0)" @click="bankAction('borrow', { bank: bank.chosen, symbol: bank.pledge, quantity: bank.quantity, amount: bank.borrow })">Borrow from {{ bankName(bank.chosen) }}</button>
               <small class="muted">Pledged shares cannot be sold until you repay. If the loan passes {{ bank.limits.warnAtPercent }}% of their value you get a warning, then shares are sold. Borrowing can lose you more, faster.</small>
             </template>
@@ -494,21 +494,21 @@
             <p v-if="shop.mode === 'test'" class="muted"><strong>Test mode.</strong> No real money is taken and no card is needed.</p>
             <p v-if="!shop.status.open" role="status"><strong>The shop is closed for now.</strong> The bank has almost nothing left to sell.</p>
             <dl class="stats">
-              <div><dt>Price now</dt><dd>${{ shop.status.per100.toFixed(4) }} per $100</dd></div>
+              <div><dt>Price now</dt><dd>{{ realMoney(shop.status.per100) }} per {{ money(100) }}</dd></div>
               <div><dt>Smallest purchase</dt><dd>{{ money(shop.status.limits.min) }}</dd></div>
             </dl>
-            <label for="shop-amount">Game dollars to buy</label>
-            <input id="shop-amount" type="number" inputmode="decimal" v-model.number="shop.amount" :min="shop.status.limits.min" step="1">
-            <p v-if="shop.quote" role="status">You pay <strong>{{ money(shop.quote.price) }}</strong> for {{ money(shop.quote.gameDollars) }}. After this order the price is ${{ shop.quote.per100After.toFixed(4) }} per $100.</p>
+            <label for="shop-amount">Game money to buy</label>
+            <money-input id="shop-amount" v-model="shop.amount" :min="shop.status.limits.min"></money-input>
+            <p v-if="shop.quote" role="status">You pay <strong>{{ realMoney(shop.quote.price) }}</strong> for {{ money(shop.quote.gameDollars) }}. After this order the price is {{ realMoney(shop.quote.per100After) }} per {{ money(100) }}.</p>
             <p v-else-if="shop.problem" class="down" role="alert">{{ shop.problem }}</p>
-            <button class="btn primary" :disabled="shop.busy || !shop.quote || !shop.status.open" @click="buyCredits">Buy game dollars</button>
-            <p class="muted">The price follows supply and demand. Game dollars cannot be turned back into real money.</p>
+            <button class="btn primary" :disabled="shop.busy || !shop.quote || !shop.status.open" @click="buyCredits">Buy game money</button>
+            <p class="muted">The price follows supply and demand. Game money cannot be turned back into real money.</p>
           </div>
           <h3>Your purchases</h3>
           <p v-if="!shop.mine.length && !loading.shop" class="empty muted">No purchases yet.</p>
           <ul class="list">
             <li v-for="p in shop.mine" :key="p.id">
-              <span>{{ money(p.gameDollars) }} for {{ money(p.price) }}</span>
+              <span>{{ money(p.gameDollars) }} for {{ realMoney(p.price) }}</span>
               <small class="muted">{{ p.status.replace('_', ' ') }} · {{ when(p.createdAt) }}</small>
               <button v-if="p.status === 'pending' && shop.status && shop.status.canSimulate" class="btn" :disabled="shop.busy" @click="testPay(p.id)">Pay (test)</button>
             </li>
@@ -615,7 +615,7 @@
         <template v-if="trade.kind !== 'market'">
           <label>Shares <input v-model.number="trade.quantity" type="number" inputmode="decimal" min="0.001" step="0.001"></label>
           <label>{{ trade.kind === 'stop' ? 'Sell if the price falls to' : trade.side === 'buy' ? 'Pay at most, per share' : 'Accept at least, per share' }}
-            <input v-model.number="trade.target" type="number" inputmode="decimal" min="0.01" step="0.01">
+            <money-input v-model="trade.target"></money-input>
           </label>
           <p class="muted"><term :name="trade.kind">{{ trade.kind === 'stop' ? 'How a stop-loss works' : 'How a limit order works' }}</term> · You hold {{ held }} shares. Cash and shares are checked when it happens, not set aside now.</p>
           <p v-if="orderProblem" class="error">{{ orderProblem }}</p>
@@ -683,6 +683,7 @@
 <noscript><p>Stock Sim needs JavaScript.</p></noscript>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/vendor/vue.js"></script>
+<script src="currency.js"></script>
 <script src="floor.js"></script>
 <script src="learn.js"></script>
 <script src="app.js"></script>

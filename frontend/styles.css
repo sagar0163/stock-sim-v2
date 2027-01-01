@@ -283,3 +283,4 @@ main#content:has(> .floor) { max-width: 1440px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .toolbar label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .toolbar label.check input { min-height: 0; width: 20px; height: 20px; }
+.currency { min-height: 0; padding: 4px 8px; margin-right: 10px; font-size: .85rem; }

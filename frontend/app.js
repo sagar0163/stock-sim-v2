@@ -1,11 +1,7 @@
 /* global Vue, io, Floor, Learn */
 const { createApp, ref, reactive, computed, watch, nextTick, onMounted, h } = Vue;
 
-const money = (value) => {
-  const n = Number(value) || 0;
-  const text = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return (n < 0 && text !== '0.00' ? '−$' : '$') + text;
-};
+const { money, realMoney } = Currency;
 const signedMoney = (value) => (Number(value) > 0 ? '+' : '') + money(value);
 const signedPercent = (value) => {
   const n = Number(value) || 0;
@@ -108,7 +104,7 @@ const VIEWS = [
 ];
 
 createApp({
-  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term },
+  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term, MoneyInput: Currency.MoneyInput },
   setup() {
     const token = ref(localStorage.getItem('token'));
     const user = ref(null);
@@ -169,7 +165,7 @@ createApp({
         throw Object.assign(new Error('Your session has ended. Please sign in again.'), { status: 401 });
       }
       if (!response.ok) {
-        throw Object.assign(new Error(data.message || 'Request failed'), { status: response.status });
+        throw Object.assign(new Error(Currency.localize(data.message || 'Request failed')), { status: response.status });
       }
       return data;
     };
@@ -300,7 +296,8 @@ createApp({
       const data = portfolio.value;
       if (!data) return null;
       const invested = holdings.value.reduce((sum, p) => sum + p.currentValue, data.balance);
-      const value = round(shorts.value.reduce((sum, s) => sum + s.value, invested));
+      // Savings are still the player's, and a debt is not
+      const value = round(shorts.value.reduce((sum, s) => sum + s.value, invested) + (data.savings || 0) - (data.debt || 0));
       const startOfDay = data.totalValue - data.dailyPnL;
       const pnl = round(value - data.initialBalance);
       const daily = round(value - startOfDay);
@@ -486,7 +483,7 @@ createApp({
       shop.busy = true;
       try {
         await api('/recharge', { method: 'POST', body: { amount: Number(shop.amount) } });
-        toast('Purchase started. Game dollars arrive once the payment is confirmed.');
+        toast('Purchase started. Game money arrives once the payment is confirmed.');
         await loadShop();
       } catch (error) { report(error); } finally { shop.busy = false; }
     };
@@ -494,7 +491,7 @@ createApp({
       shop.busy = true;
       try {
         await api('/recharge/' + id + '/test-pay', { method: 'POST' });
-        toast('Test payment confirmed. The game dollars are in your account.');
+        toast('Test payment confirmed. The game money is in your account.');
         await Promise.all([loadShop(), loadPortfolio()]);
       } catch (error) { report(error); } finally { shop.busy = false; }
     };
@@ -841,7 +838,10 @@ createApp({
     });
 
     onMounted(async () => {
-      api('/market/status').then((data) => Object.assign(market, data)).catch(report);
+      api('/market/status').then((data) => {
+        Object.assign(market, data);
+        if (data.usdInr > 0) Currency.state.usdInr = data.usdInr;
+      }).catch(report);
 
       if (typeof io === 'function') {
         const socket = io();
@@ -904,7 +904,7 @@ createApp({
       trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
       note, newsNote, concentration, chartPoints,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
-      money, signedMoney, signedPercent, trend, arrow, when
+      money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
     };
   }
 }).mount('#app');

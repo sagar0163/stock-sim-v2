@@ -332,7 +332,7 @@ window.Floor = (() => {
           const price = scale.low + (scale.high - scale.low) * ((i + 0.5) / 5);
           path([[0, shape.y(price)], [shape.right, shape.y(price)]], colors.line, 1);
           g.fillStyle = colors.muted;
-          g.fillText(price.toFixed(2), shape.right + 6, shape.y(price) + 4);
+          g.fillText(Currency.shown(price).toFixed(Currency.shown(price) >= 10000 ? 0 : Currency.shown(price) >= 1000 ? 1 : 2), shape.right + 6, shape.y(price) + 4);
         }
 
         const current = actual.length ? actual[actual.length - 1] : props.history[props.history.length - 1] ?? past[past.length - 1];
@@ -482,7 +482,7 @@ window.Floor = (() => {
       onMounted(() => document.addEventListener('visibilitychange', cancel));
       onUnmounted(() => { cancel(); document.removeEventListener('visibilitychange', cancel); });
 
-      const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const { money } = Currency;
       return () => {
         const verb = props.side === 'buy' ? 'buy' : 'sell';
         const idle = props.blocked || (props.max < 0.001
