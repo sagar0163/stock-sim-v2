@@ -11,11 +11,11 @@ describe('challenges', () => {
   after(() => t.stop());
   beforeEach(() => t.resetData());
 
-  it('offers one for the day and two for the week', async () => {
+  it('offers three for the week', async () => {
     const { token } = await t.register();
     const { body, status } = await t.request('/api/account/challenges', { token });
     assert.equal(status, 200);
-    assert.deepEqual(body.challenges.map((c) => c.every), ['day', 'week', 'week']);
+    assert.deepEqual(body.challenges.map((c) => c.id), ['plan-exit', 'three-sectors', 'patience']);
     assert.equal(body.completed, 0);
   });
 

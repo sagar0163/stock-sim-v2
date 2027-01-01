@@ -67,7 +67,7 @@ const userSchema = new mongoose.Schema({
     id: { type: String, required: true },
     earnedAt: { type: Date, default: Date.now }
   }],
-  // Daily and weekly challenges done; `period` is the day, or the Monday of the week
+  // Weekly challenges done; `period` is the Monday of the week
   challenges: [{ _id: false, id: String, period: String }],
   // Times the player has started again
   resets: {
