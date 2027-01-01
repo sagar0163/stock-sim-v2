@@ -1,8 +1,10 @@
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
 const security = require('./middleware/security');
+const compression = require('./middleware/compression');
 const economy = require('./services/economyService');
 const { errorHandler } = require('./utils/errors');
 
@@ -18,13 +20,21 @@ const createApp = () => {
 
   // The web app
   const vueDir = path.dirname(require.resolve('vue/package.json'));
-  app.get('/vendor/vue.js', (req, res) => res.sendFile(path.join(vueDir, 'dist/vue.global.prod.js')));
+  const vueFile = 'dist/vue.global.prod.js';
+  const files = new Map(fs.readdirSync(FRONTEND_DIR).map((name) => [`/${name}`, path.join(FRONTEND_DIR, name)]));
+  files.set('/', path.join(FRONTEND_DIR, 'index.html'));
+  files.set('/vendor/vue.js', path.join(vueDir, vueFile));
+  app.use(compression.staticFiles(files));
+  // For browsers that ask for nothing compressed. The folder is given as the root, so that a
+  // dot in its path (a hidden folder) does not stop the file being sent.
+  app.get('/vendor/vue.js', (req, res) => res.sendFile(vueFile, { root: vueDir }));
   app.use(express.static(FRONTEND_DIR));
 
   // The API
   const api = express.Router();
   api.use(cors({ origin: security.allowedOrigins() }));
   api.use(security.apiLimiter());
+  api.use(compression.json);
   // The raw body is kept so that the payment provider's signature can be checked
   api.use(express.json({ limit: '10kb', verify: (req, res, buf) => { req.rawBody = buf; } }));
   api.use((req, res, next) => {

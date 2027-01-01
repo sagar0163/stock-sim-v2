@@ -20,6 +20,19 @@ describe('web security', () => {
     assert.equal((await t.request('/package.json')).status, 404);
   });
 
+  it('sends its files compressed to browsers that ask', async () => {
+    for (const path of ['/', '/app.js', '/vendor/vue.js']) {
+      const packed = await t.request(path, { headers: { 'Accept-Encoding': 'br' } });
+      assert.equal(packed.headers.get('content-encoding'), 'br', path);
+      const plain = await t.request(path, { headers: { 'Accept-Encoding': 'identity' } });
+      assert.equal(plain.headers.get('content-encoding'), null, path);
+      assert.equal(packed.body, plain.body, path);
+    }
+    const list = await t.request('/api/stocks?limit=600', { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(list.headers.get('content-encoding'), 'gzip');
+    assert.equal(list.body.stocks.length, list.body.total);
+  });
+
   it('does not invite other websites to call the API', async () => {
     const response = await t.request('/api/stocks', { headers: { Origin: 'https://elsewhere.example' } });
     assert.equal(response.headers.get('access-control-allow-origin'), null);
