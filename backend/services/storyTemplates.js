@@ -128,6 +128,76 @@ module.exports = [
   }
 ];
 
+// The same story the other way round. Each one-sided story has one, so that no sector gains or
+// loses from stories on average, and holding or shorting it for the news cannot be counted on.
+const mirror = (key, of, said) => {
+  const original = module.exports.find((t) => t.key === of);
+  return { ...original, key, size: -original.size, ...said, outcomes: outcomes(said.outcomes) };
+};
+
+module.exports.push(
+  mirror('fuel-glut', 'fuel-shortage', {
+    hint: ['Fuel stores are fuller than usual', 'Traders wonder who will buy it all.'],
+    strong: ['Producers keep pumping', 'Tankers are waiting for somewhere to unload.'],
+    weak: ['Some producers slow down', 'Supply is easing, though stores are still full.'],
+    noise: ['A fuel depot opens', 'Planned years ago, it changes little.'],
+    outcomes: {
+      confirmed: ['Fuel glut takes hold', 'Energy producers suffer. Companies that burn fuel pay less.'],
+      partly: ['Fuel stays plentiful', 'Prices are somewhat lower than last season.'],
+      fizzled: ['Fuel stores back to normal', 'The surplus was used up.'],
+      reversed: ['Sudden fuel shortage', 'A cold spell empties the stores and prices jump.']
+    }
+  }),
+  mirror('chip-glut', 'chip-demand', {
+    hint: ['Chip makers report quieter order books', 'Customers seem to be holding back.'],
+    strong: ['Large chip orders cancelled', 'Factories are running well below full.'],
+    weak: ['Chip orders patchy', 'Some buyers are cutting back, others are not.'],
+    noise: ['Old gadget gets a new colour', 'It was expected.'],
+    outcomes: {
+      confirmed: ['Technology results far below forecasts', 'Demand for chips has fallen away.'],
+      partly: ['Technology results a little short', 'Weak, but not the slump some feared.'],
+      fizzled: ['Technology results as forecast', 'The quiet spell was only a holiday.'],
+      reversed: ['Chip orders flood back', 'Buyers ran their stores too low and are ordering in a hurry.']
+    }
+  }),
+  mirror('drug-safety', 'drug-trial', {
+    hint: ['Questions over a widely used medicine', 'Some doctors report unexpected side effects.'],
+    strong: ['Regulators open a safety review', 'They say the reports need a close look.'],
+    weak: ['Drug makers defend the medicine', 'A few cases are under study, most patients are well.'],
+    noise: ['A hospital opens a new wing', 'Nothing to do with the medicine.'],
+    outcomes: {
+      confirmed: ['Medicine withdrawn', 'Drug makers lose sales and face claims.'],
+      partly: ['New warning on the medicine', 'Fewer patients will be given it.'],
+      fizzled: ['Review finds no clear link', 'Nothing changes.'],
+      reversed: ['Medicine cleared, and useful for more', 'A study finds it helps with a second illness.']
+    }
+  }),
+  mirror('shoppers-squeeze', 'shoppers', {
+    hint: ['Household bills are rising', 'Shops fear people will stop spending on treats.'],
+    strong: ['Card spending drops', 'Early figures show people buying less than a year ago.'],
+    weak: ['Shoppers hold steady for now', 'Spending is down in some places and up in others.'],
+    noise: ['A shopping centre repaints', 'Business carries on as usual.'],
+    outcomes: {
+      confirmed: ['Shops report a dismal season', 'People bought only what they need.'],
+      partly: ['Shops report a thin season', 'Sales slipped, though not by much.'],
+      fizzled: ['A season like any other', 'People drew on their savings and carried on.'],
+      reversed: ['Shoppers surprise with a spree', 'Bills eased and spending jumped.']
+    }
+  }),
+  mirror('sound-loans', 'bad-loans', {
+    hint: ['Fewer property loans are going unpaid', 'A report asks whether lenders have been too gloomy.'],
+    strong: ['Large builders repay early', 'Lenders say money set aside may not be needed.'],
+    weak: ['Lenders stay cautious', 'Most borrowers are paying, some are still late.'],
+    noise: ['A lender changes its logo', 'Nothing to do with its loan book.'],
+    outcomes: {
+      confirmed: ['Lenders report far smaller losses', 'Money set aside for bad loans goes back into profit.'],
+      partly: ['Lenders report slightly smaller losses', 'A modest gain.'],
+      fizzled: ['Loan losses as expected', 'The good months did not last.'],
+      reversed: ['Big builder collapses', 'Lenders must write off large loans after all.']
+    }
+  })
+);
+
 // Stories about one bank's loan book. A failed bank's shares are worth nothing, so that
 // ending is the whole price. {bank} is the bank's name. Riskier banks fail more often.
 const bankStory = (risk, failChance) => ({

@@ -199,12 +199,15 @@ const MARKET = {
     maxCompanies: 30,
     minCompanies: 12,
     listChance: 0.35,
-    distressChance: 0.004,
+    distressChance: 0.001,
     // Days under a cloud before the company fails or recovers, the fall each day, and the chance it fails
     distressDays: 3,
     distressDrop: 0.15,
     failChance: 0.7
   },
+  // What holding shares is expected to earn in a game year, in percent: above what banks pay
+  // on savings, and far from sure
+  returnPercent: 9,
   tickMs: 5000,
   // Standard deviation of one tick's random move (0.00015 = 0.015%, about 2% a day)
   tickVolatility: 0.00015,

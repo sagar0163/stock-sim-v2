@@ -7,6 +7,8 @@ const loans = require('./loanService');
 const results = require('./resultsService');
 const shorts = require('./shortService');
 const pricing = require('./pricing');
+const drift = require('./driftService');
+const Bank = require('../models/Bank');
 const history = require('./historyService');
 const orders = require('./orderService');
 const dividends = require('./dividendService');
@@ -44,14 +46,15 @@ const shocks = (random = gaussian) => {
   };
 };
 
-// The next simulated price, unrounded: a random step with no pull in either direction, so
-// that no buying rule can expect to profit. A price that reaches the daily limit stays there
+// The next simulated price, unrounded: a random step on top of a small upward drift (see
+// driftService), the same whatever the price has done, so that no buying rule does better than
+// holding. A price that reaches the daily limit stays there
 // until the next day: if it bounced back, buying at the lower limit would be close to a sure win.
-const nextPrice = (price, dayOpen, shock = gaussian()) => {
+const nextPrice = (price, dayOpen, shock = gaussian(), drift = 0) => {
   const { upper, lower } = pricing.limits(dayOpen);
   const shown = pricing.priceOf(price);
   if (shown >= upper || shown <= lower) return price;
-  const moved = price * (1 + MARKET.tickVolatility * shock);
+  const moved = price * (1 + drift + MARKET.tickVolatility * shock);
   return Math.max(0.01, Math.min(upper, Math.max(lower, moved)));
 };
 
@@ -140,6 +143,7 @@ class MarketSimulator {
       const stocks = await Stock.find('', [], { fields: PRICE_FIELDS });
       const updates = [];
       const shockFor = shocks();
+      const styles = new Map((await Bank.find('failed_at IS NULL')).map((b) => [b.symbol, b.style]));
 
       for (const stock of stocks) {
         if (quotes) {
@@ -149,7 +153,8 @@ class MarketSimulator {
         } else {
           const dayOpen = pricing.openOf(stock, date);
           const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-          updates.push(priceUpdate(stock, nextPrice(mid, dayOpen, shockFor(stock.sector)), dayOpen, date));
+          const tilt = drift.perTick({ bankStyle: styles.get(stock.symbol), banks: styles.size });
+          updates.push(priceUpdate(stock, nextPrice(mid, dayOpen, shockFor(stock.sector), tilt), dayOpen, date));
         }
       }
 
