@@ -20,7 +20,8 @@ const PERSONAS = {
 };
 
 const AGENTS = {
-  hermes: ['hermes', ['chat', '-Q', '--safe-mode', '--max-turns', '1', '-t', 'none', '-q']],
+  // The one toolset left can only ask a question. An unknown name such as "none" leaves every tool on.
+  hermes: ['hermes', ['chat', '-Q', '--safe-mode', '--max-turns', '1', '-t', 'clarify', '-q']],
   opencode: [path.join(os.homedir(), '.opencode/bin/opencode'), ['run', '--pure', '-m', 'opencode/big-pickle']]
 };
 
@@ -116,7 +117,7 @@ const answerIn = (out) => {
 
 const play = async (persona) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'playtest-'));
-  // The model only answers: it may not run anything on this computer
+  // The model is to answer only: opencode is denied every tool here
   fs.writeFileSync(path.join(work, 'opencode.json'), JSON.stringify({ permission: { '*': 'deny' } }));
   const browser = await openBrowser(work);
   const log = [];
