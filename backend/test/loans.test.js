@@ -28,6 +28,18 @@ describe('saving and borrowing', () => {
     await banks.open();
   });
 
+  it('says when a waiting sell order covers the shares to be pledged', async () => {
+    const player = await t.register();
+    await t.order(player, 'buy', 'AAPL', 100);
+    const stop = await t.request('/api/orders', {
+      method: 'POST', token: player.token, body: { symbol: 'AAPL', side: 'sell', type: 'stop', quantity: 100, price: 50 }
+    });
+    assert.equal(stop.status, 201, stop.body.message);
+    const { status, body } = await call(player, 'borrow', { bank: 'meridian', symbol: 'AAPL', quantity: 100, amount: 4000 });
+    assert.equal(status, 400);
+    assert.match(body.message, /waiting sell orders/);
+  });
+
   it('keeps borrowed money from moving a price further than a round trip costs', () => {
     assert.ok(BANKING.maxPerCompany * ECONOMY.impactPerDollar < ECONOMY.spread + 2 * ECONOMY.feeRate);
   });

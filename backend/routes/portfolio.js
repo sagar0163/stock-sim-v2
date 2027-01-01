@@ -12,13 +12,13 @@ const recharge = require('../services/rechargeService');
 const { REASONS } = require('../services/reasonService');
 const { RESET_THRESHOLD, ECONOMY } = require('../config/game');
 const { HttpError, asyncHandler } = require('../utils/errors');
-const { roundMoney, percent, fromCents } = require('../utils/money');
+const { roundMoney, roundPrice, percent, fromCents } = require('../utils/money');
 const validate = require('../utils/validate');
 
 // currentValue is what selling the holding now would pay; invested includes buying fees
 const describeHolding = (item, stock) => {
   const invested = fromCents(item.cost);
-  const avgPrice = invested / item.quantity;
+  const avgPrice = roundPrice(invested / item.quantity);
   const currentPrice = stock?.price ?? avgPrice;
   const currentValue = fromCents(valuation.sellValue(item, stock));
   const pnl = roundMoney(currentValue - invested);

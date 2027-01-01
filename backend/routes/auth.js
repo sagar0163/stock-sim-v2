@@ -11,7 +11,7 @@ const valuation = require('../services/valuationService');
 const ledger = require('../services/ledger');
 const { STARTING_BALANCE } = require('../config/game');
 const { exclusive } = require('../utils/queue');
-const { toCents, fromCents } = require('../utils/money');
+const { toCents, fromCents, roundPrice } = require('../utils/money');
 
 const NO_ACCOUNT_HASH = bcrypt.hashSync('no account has this password', 10);
 
@@ -22,7 +22,7 @@ const publicUser = (user) => ({
   role: user.role,
   balance: fromCents(user.cash),
   portfolio: user.portfolio.map(({ symbol, name, quantity, cost }) => (
-    { symbol, name, quantity, avgPrice: fromCents(cost) / quantity }
+    { symbol, name, quantity, avgPrice: roundPrice(fromCents(cost) / quantity) }
   )),
   watchlist: user.watchlist,
   resets: user.resets

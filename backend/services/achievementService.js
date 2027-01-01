@@ -16,11 +16,18 @@ const ACHIEVEMENTS = [
 
 // Returns every achievement with progress, saving any newly earned ones
 const getAchievements = async (userId) => {
-  const [user, trades, winningSales, prices] = await Promise.all([
+  const [user, trades, winningSales, prices, dates] = await Promise.all([
     User.findById(userId),
     Transaction.count("user_id = $1 AND type IN ('buy', 'sell')", [userId]),
     Transaction.count("user_id = $1 AND type = 'sell' AND realized_pnl > 0", [userId]),
-    loadPrices()
+    loadPrices(),
+    // When the awards that come from the history were earned
+    db.rows(`SELECT
+        (SELECT min(timestamp) FROM transactions WHERE user_id = $1 AND type IN ('buy', 'sell')) AS "first-trade",
+        (SELECT timestamp FROM transactions WHERE user_id = $1 AND type IN ('buy', 'sell')
+          ORDER BY timestamp OFFSET 24 LIMIT 1) AS "active-trader",
+        (SELECT min(timestamp) FROM transactions WHERE user_id = $1 AND type = 'sell' AND realized_pnl > 0) AS "winner"`,
+    [userId])
   ]);
 
   const invested = await putIn(user);
@@ -37,7 +44,8 @@ const getAchievements = async (userId) => {
   for (const { measure, ...achievement } of ACHIEVEMENTS) {
     const value = measure(stats);
     if (!earned.has(achievement.id) && value >= achievement.goal) {
-      const earnedAt = new Date();
+      // The others are dated when first seen to be met
+      const earnedAt = dates[0][achievement.id] || new Date();
       await db.query(
         'UPDATE users SET achievements = achievements || $2::jsonb WHERE id = $1 AND NOT achievements @> $3::jsonb',
         [userId, JSON.stringify([{ id: achievement.id, earnedAt }]), JSON.stringify([{ id: achievement.id }])]
