@@ -116,7 +116,7 @@ createApp({
     const view = ref('dashboard');
     const menuOpen = ref(false);
     const connected = ref(false);
-    const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 }, startingBalance: 0 });
+    const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 }, startingBalance: 0, gameYearDays: 28 });
     const quotes = reactive({});
     const loading = reactive({});
     const toasts = ref([]);
@@ -538,7 +538,9 @@ createApp({
     // Opens on the player's largest holding, or else the day's biggest mover
     watch(() => [Boolean(portfolio.value), Object.keys(quotes).length], () => {
       if (focused.value || !portfolio.value || !Object.keys(quotes).length) return;
-      const mover = Object.values(quotes).sort((a, b) => Math.abs(b.changePercent) - Math.abs(a.changePercent))[0];
+      const movers = Object.values(quotes).sort((a, b) => Math.abs(b.changePercent) - Math.abs(a.changePercent));
+      // A company that has stopped for the day would leave both buttons dead
+      const mover = movers.find((q) => !q.halted) || movers[0];
       focus(holdings.value[0]?.symbol && quotes[holdings.value[0].symbol] ? holdings.value[0].symbol : mover.symbol);
     });
 
@@ -710,6 +712,7 @@ createApp({
       await loadPortfolio();
       refreshView();
       loadAwards(true);
+      loadLessons();
     };
     const confirmOrder = async () => {
       if (trade.busy || !trade.review) return;
@@ -759,7 +762,7 @@ createApp({
       if (user.value && view.value === 'dashboard' && !seenGuide()) showGuide();
     }, { flush: 'post' });
     const loaders = {
-      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); },
+      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); loadLessons(); },
       market: loadStocks,
       portfolio: () => { loadPortfolio(); loadOrders(); },
       leaderboard: () => { loadRanks(); loadEconomy(); },
