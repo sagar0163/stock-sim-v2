@@ -127,6 +127,8 @@ const BOTS = {
   // It then looks at the market this many times a day, selling one holding each time.
   bustBelow: 0.25,
   bustLooks: 12,
+  // How often a day a bot that holds no shares looks, whatever its kind
+  emptyLooks: 48,
   // How long its place stays empty after that
   replaceAfterMs: 2 * 24 * 60 * 60 * 1000,
   // The vault is not used to fund bots once it is this low
