@@ -284,3 +284,18 @@ main#content:has(> .floor) { max-width: 1440px; }
 .toolbar label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .toolbar label.check input { min-height: 0; width: 20px; height: 20px; }
 .currency { min-height: 0; padding: 4px 8px; margin-right: 10px; font-size: .85rem; }
+
+/* Phones: one row of header, a taller map, and a company to a row */
+@media (max-width: 800px) {
+  .topbar { flex-wrap: nowrap; }
+  .pills .pill:not([role="status"]) { display: none; }
+  .pills .pill[role="status"] { font-size: 0; padding: 0; border: 0; }
+  .pills .pill[role="status"]::before { content: "●"; font-size: .9rem; }
+  .cash { white-space: nowrap; }
+  #app .grid .stock-body { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: 2px 12px; padding: 10px 52px 10px 14px; }
+  #app .grid .stock-body strong { grid-area: 1 / 1; }
+  #app .grid .stock-body small { grid-area: 2 / 1; padding: 0; }
+  #app .grid .stock-body .spark { grid-area: 1 / 2 / 3 / 3; }
+  #app .grid .stock-body .line { grid-area: 1 / 3 / 3 / 4; flex-direction: column; align-items: flex-end; gap: 2px; }
+}
+@media (max-width: 800px) { #app .floor-area { min-height: 580px; } }

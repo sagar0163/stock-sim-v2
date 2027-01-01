@@ -218,7 +218,8 @@
               <div><dt>You</dt><dd :class="trend(portfolio.comparison.yourPercent)">{{ signedPercent(portfolio.comparison.yourPercent) }}</dd></div>
               <div><dt><term name="comparison"></term></dt><dd :class="trend(portfolio.comparison.marketPercent)">{{ signedPercent(portfolio.comparison.marketPercent) }}</dd></div>
             </dl>
-            <p>{{ portfolio.comparison.yourPercent >= portfolio.comparison.marketPercent ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.' }}</p>
+            <p v-if="!holdings.length && !shorts.length && !totals?.pnl">Make your first trade to compare yourself with doing nothing.</p>
+            <p v-else>{{ portfolio.comparison.yourPercent >= portfolio.comparison.marketPercent ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.' }}</p>
             <small class="muted">Since {{ when(portfolio.comparison.since) }}, both after costs. Over a short time the difference is mostly luck.</small>
           </div>
           <div v-if="holdings.length" class="table-wrap card">
@@ -249,7 +250,7 @@
                 <span><strong>{{ s.symbol }}</strong> {{ s.quantity }} short · <span :class="trend(s.pnl)">{{ signedMoney(s.pnl) }} ({{ signedPercent(s.pnlPercent) }})</span><small class="muted"> · now {{ money(s.currentPrice) }}, bought back for you near {{ money(s.closesAtPrice) }}</small></span>
                 <button class="btn" :disabled="loading.shortOrder" @click="coverShort(s.symbol)">Buy back</button>
               </div>
-              <details>
+              <details :open="!!short.symbol">
                 <summary>Sell a company short</summary>
                 <p class="muted">You borrow shares and sell them now. If the price falls you buy them back cheaper and keep the difference. <strong>If it rises you lose, and you can lose more than you put up.</strong> You lock {{ short.data.marginPercent }}% of the sale from your cash, pay {{ short.data.feePercent }}% a game year to borrow, and pay any dividend.</p>
                 <form class="toolbar" @submit.prevent="openShort">
@@ -397,10 +398,11 @@
         <!-- News -->
         <section v-if="view === 'news'">
           <h2>Market news</h2>
-          <details v-if="calendar.length" class="card versus">
-            <summary>Results calendar</summary>
-            <div v-for="c in calendar" :key="c.symbol" class="line"><span><button class="link" @click="openTrade(c.symbol)">{{ c.symbol }}</button> {{ c.name }}</span><span class="muted">{{ c.date }} · expected {{ money(c.expectedProfit) }}</span></div>
-          </details>
+          <div v-if="calendar.length" class="card versus">
+            <h3>Next company results</h3>
+            <div v-for="c in calendar.slice(0, allResults ? calendar.length : 4)" :key="c.symbol" class="line"><span><button class="link" @click="openTrade(c.symbol)">{{ c.symbol }}</button> {{ c.name }}</span><span class="muted">{{ c.date }} · expected {{ money(c.expectedProfit) }}</span></div>
+            <button v-if="calendar.length > 4" class="link" @click="allResults = !allResults">{{ allResults ? 'Show fewer' : 'Show all ' + calendar.length }}</button>
+          </div>
           <p v-if="market.mode === 'simulated'" class="muted">Headlines are made up by the game, and they move prices. Bigger stories come in parts over a few days: a hint, a report, then how it ended. Not every hint comes true.</p>
           <article v-for="n in news" :key="n._id" class="card news">
             <div class="line"><strong>{{ n.title }}</strong><span class="badge" :class="n.type">{{ isRunning(n) ? 'current' : 'ended' }}</span></div>
@@ -617,6 +619,7 @@
           <button :class="{ active: trade.side === 'sell' }" :aria-pressed="trade.side === 'sell'" @click="trade.side = 'sell'">Sell</button>
         </div>
 
+        <button v-if="trade.side === 'sell' && !held && !trade.review" class="link" @click="shortThis">You own none. Expect the price to fall? Sell it short</button>
         <label v-if="!trade.review">When
           <select v-model="trade.kind">
             <option value="market">Now, at the present price</option>

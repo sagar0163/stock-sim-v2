@@ -166,11 +166,35 @@ window.Floor = (() => {
           }
         }
 
+        const inside = (body) => {
+          body.x = Math.max(body.r + 4, Math.min(width - body.r - 4, body.x));
+          body.y = Math.max(body.r + 24, Math.min(height - body.r - 4, body.y));
+        };
+        for (const { body } of items) {
+          body.vx *= 0.86; body.vy *= 0.86;
+          body.x += body.vx; body.y += body.vy;
+          inside(body);
+        }
+        // The pushes above are gentle. What still overlaps is moved apart, so names stay readable.
+        for (let pass = 0; pass < 4; pass++) {
+          for (let i = 0; i < items.length; i++) {
+            for (let j = i + 1; j < items.length; j++) {
+              const a = items[i].body;
+              const b = items[j].body;
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const distance = Math.hypot(dx, dy) || 1;
+              const half = (a.r + b.r + 2 - distance) / 2;
+              if (half <= 0) continue;
+              a.x -= (dx / distance) * half; a.y -= (dy / distance) * half;
+              b.x += (dx / distance) * half; b.y += (dy / distance) * half;
+              inside(a); inside(b);
+            }
+          }
+        }
+
         g.textAlign = 'center';
         for (const { stock, body } of items) {
-          body.vx *= 0.86; body.vy *= 0.86;
-          body.x = Math.max(body.r + 4, Math.min(width - body.r - 4, body.x + body.vx));
-          body.y = Math.max(body.r + 24, Math.min(height - body.r - 4, body.y + body.vy));
           const change = stock.changePercent || 0;
           const color = change > 0 ? colors.up : change < 0 ? colors.down : colors.muted;
           g.beginPath();
