@@ -41,6 +41,8 @@ All notable changes to this project will be documented in this file.
 - A company that reaches the 20% daily limit cannot be bought or sold until the next day.
 - Holdings and total value are measured as what selling now would pay.
 - Starting again is limited to once a week.
+- The trade panel is shorter: company results and the dividend share one line to open, the button for the next step stays in view, and the reason for buying is asked on the confirmation.
+- Awards are split into lessons, challenges and badges, and the leaderboard opens with the top 20.
 - `npm run seed` only works on a database whose market has not opened.
 
 ## [2.0.0] - Unreleased

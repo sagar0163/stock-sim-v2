@@ -41,6 +41,8 @@ const SparkLine = {
   }
 };
 
+const LoadingBlock = { setup: () => () => h('div', { class: 'skeleton tall', role: 'status' }, [h('span', { class: 'sr' }, 'Loading…')]) };
+
 // Points are { price, timestamp }; daily ones also carry the average of all companies
 const PriceChart = {
   props: { points: { type: Array, default: () => [] }, daily: Boolean },
@@ -77,7 +79,7 @@ const PriceChart = {
         ]),
         h('svg', {
           viewBox: '0 0 600 200', preserveAspectRatio: 'none', role: 'img',
-          'aria-label': `Price from ${money(values[0])} to ${money(values[values.length - 1])}`,
+          'aria-label': `Price from ${money(values[0])} to ${money(values[values.length - 1])}, ${change(values)}. Low ${money(low)}, high ${money(high)}.`,
           onPointermove: track, onPointerdown: track, onPointerleave: () => { hover.value = null; }
         }, [
           h('path', { class: 'area', d: `${path}L596,200L4,200Z` }),
@@ -85,7 +87,12 @@ const PriceChart = {
           market ? h('path', { class: 'market-line', d: linePath(market, 600, 200, 4, bounds) }) : null,
           hover.value === null ? null : h('line', { class: 'cursor', x1: x, x2: x, y1: 0, y2: 200 })
         ]),
-        h('div', { class: 'chart-axis' }, [h('span', time(points[0])), h('span', time(points[points.length - 1]))]),
+        h('div', { class: 'chart-axis' }, [
+          h('span', time(points[0])),
+          // The line is coloured by this, which can differ from the day's change shown above it
+          market ? null : h('span', { class: direction }, `${change(values)} over this period`),
+          h('span', time(points[points.length - 1]))
+        ]),
         market ? h('div', { class: 'chart-meta' }, [
           h('span', `This company ${change(values)}`),
           h('span', `All companies (dashed) ${change(market)}`)
@@ -110,7 +117,7 @@ const VIEWS = [
 ];
 
 createApp({
-  components: { SparkLine, PriceChart, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term, MoneyInput: Currency.MoneyInput },
+  components: { SparkLine, PriceChart, LoadingBlock, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term, MoneyInput: Currency.MoneyInput },
   setup() {
     const token = ref(localStorage.getItem('token'));
     const user = ref(null);
@@ -189,7 +196,7 @@ createApp({
     };
 
     // ---------- sign in ----------
-    const auth = reactive({ register: false, username: '', email: '', password: '', error: '', busy: false });
+    const auth = reactive({ register: false, username: '', email: '', password: '', show: false, error: '', busy: false });
     const submitAuth = async () => {
       auth.busy = true;
       auth.error = '';
@@ -200,7 +207,7 @@ createApp({
         token.value = data.token;
         localStorage.setItem('token', data.token);
         user.value = data.user;
-        auth.password = '';
+        Object.assign(auth, { password: '', show: false });
         refresh();
       } catch (error) {
         auth.error = error.message;
@@ -411,6 +418,7 @@ createApp({
 
     // ---------- leaderboard, awards, news ----------
     const ranks = reactive({ period: 'all', entries: [], players: 0, mine: null });
+    const allRanks = ref(false);
     const economy = ref(null);
     const centralRate = ref(null);
     const loadEconomy = () => run('economy', async () => {
@@ -430,6 +438,7 @@ createApp({
     });
 
     const awards = ref([]);
+    const awardsTab = ref('lessons');
     const lessons = reactive({ data: null, result: null, busy: false });
     const loadLessons = () => run('lessons', async () => { lessons.data = await api('/lessons'); });
     const answerLesson = async (choice) => {
@@ -644,6 +653,7 @@ createApp({
       ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
       : trade.history));
     const dialog = ref(null);
+    const reviewBox = ref(null);
     const selected = computed(() => quotes[trade.symbol] || null);
     const held = computed(() => holdings.value.find((p) => p.symbol === trade.symbol)?.quantity || 0);
     const isShares = (q) => typeof q === 'number' && q >= 0.001 && Math.round(q * 1000) / 1000 === q;
@@ -728,6 +738,8 @@ createApp({
       trade.review = { price: selected.value.price, total, worstTotal: worstFor(trade.side, total), requestId: newRequestId() };
       trade.unsure = false;
       trade.error = '';
+      // The button that was pressed is gone, so the keyboard continues from the summary
+      nextTick(() => reviewBox.value?.focus());
     };
     // Stays until closed or the next trade, so there is time to read it
     const note = ref(null);
@@ -924,9 +936,9 @@ createApp({
       portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
-      ranks, loadRanks, awards, earnedCount, challenges, lessons, answerLesson, news, isRunning,
+      ranks, loadRanks, allRanks, awards, awardsTab, earnedCount, challenges, lessons, answerLesson, news, isRunning,
       eventForm, createEvent, endEvent,
-      trade, dialog, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
+      trade, dialog, reviewBox, selected, held, maxQuantity, estimate, tradeProblem, openTrade, closeTrade, reviewOrder, confirmOrder,
       note, newsNote, calendar, allResults, shortThis, concentration, chartPoints,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
       money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
