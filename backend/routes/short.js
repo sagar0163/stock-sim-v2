@@ -26,7 +26,7 @@ const answer = (res, message, { transaction, balance }) => res.json({
 
 // The player's short positions, the rules, and whether they are open to this player yet
 router.get('/', auth, asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id, 'shorts').lean();
+  const user = await User.findById(req.user.id);
   const [made, prices] = await Promise.all([
     shorts.tradesMade(req.user.id),
     valuation.loadPrices((user.shorts || []).map((s) => s.symbol))

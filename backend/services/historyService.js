@@ -10,20 +10,11 @@ const INDEX = '*';
 const START_LEVEL = 100;
 const BATCH = 5000;
 
-const currentPrices = () => Stock.find({}, '-_id symbol sector price').lean();
+const currentPrices = () => Stock.find('', [], { fields: ['symbol', 'sector', 'price'] });
 
-const addPrice = (symbol, date, price) => ({
-  updateOne: {
-    filter: { symbol, date },
-    update: { $setOnInsert: { open: price }, $max: { high: price }, $min: { low: price }, $set: { close: price } },
-    upsert: true
-  }
-});
-
-const saveIndex = (level, stocks) => MarketIndex.updateOne(
-  { _id: 'market' },
-  { level, prices: stocks.map(({ symbol, price }) => ({ symbol, price })) },
-  { upsert: true }
+const saveIndex = (level, stocks) => MarketIndex.insert(
+  { _id: 'market', level, prices: stocks.map(({ symbol, price }) => ({ symbol, price })) },
+  { conflict: '(id) DO UPDATE SET level = excluded.level, prices = excluded.prices' }
 );
 
 // Adds the present prices to today's bars. The average moves by the mean of the companies'
@@ -31,23 +22,20 @@ const saveIndex = (level, stocks) => MarketIndex.updateOne(
 const record = async (date = pricing.dayKey()) => {
   const stocks = await currentPrices();
   if (!stocks.length) return;
-  const index = await MarketIndex.findById('market').lean();
+  const index = await MarketIndex.get('market');
   const before = new Map((index?.prices || []).map((s) => [s.symbol, s.price]));
   const moves = stocks.filter((s) => before.get(s.symbol) > 0).map((s) => s.price / before.get(s.symbol));
   const move = moves.length ? moves.reduce((sum, m) => sum + m, 0) / moves.length : 1;
   const level = (index?.level || START_LEVEL) * move;
 
-  await DailyBar.bulkWrite(
-    [...stocks.map((s) => addPrice(s.symbol, date, s.price)), addPrice(INDEX, date, level)],
-    { ordered: false }
-  );
+  await DailyBar.addPrices(date, [...stocks.map(({ symbol, price }) => ({ symbol, price })), { symbol: INDEX, price: level }]);
   await saveIndex(level, stocks);
 };
 
 // Invents a past for a simulated market that has none, working backwards from today's prices.
 // Real prices are never invented.
 const backfill = async (shocks, days = MARKET.backfillDays) => {
-  if (pricing.isLive() || await DailyBar.exists({})) return 0;
+  if (pricing.isLive() || await DailyBar.exists()) return 0;
   const stocks = await currentPrices();
   if (!stocks.length) return 0;
 
@@ -56,7 +44,7 @@ const backfill = async (shocks, days = MARKET.backfillDays) => {
   let level = START_LEVEL;
   let rows = [];
   const flush = async () => {
-    if (rows.length) await DailyBar.insertMany(rows, { lean: true, ordered: false });
+    if (rows.length) await DailyBar.insertMany(rows);
     rows = [];
   };
   const bar = (symbol, date, open, close) => {
@@ -94,7 +82,8 @@ const backfill = async (shocks, days = MARKET.backfillDays) => {
 
 // A company's last `days` days, oldest first, each with the average of all companies
 const series = async (symbol, days) => {
-  const latest = (of) => DailyBar.find({ symbol: of }, '-_id -symbol').sort({ date: -1 }).limit(days).lean();
+  const latest = (of) => DailyBar.find('symbol = $1', [of],
+    { fields: ['date', 'open', 'high', 'low', 'close'], order: 'date DESC', tail: `LIMIT ${Number(days)}` });
   const [bars, index] = await Promise.all([latest(symbol), latest(INDEX)]);
   const levels = new Map(index.map((b) => [b.date, b.close]));
   return bars.reverse().map((b) => ({ ...b, market: levels.get(b.date) ?? null }));

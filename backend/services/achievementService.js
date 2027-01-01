@@ -1,3 +1,4 @@
+const db = require('../db');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
 const { putIn } = require('./rechargeService');
@@ -16,9 +17,9 @@ const ACHIEVEMENTS = [
 // Returns every achievement with progress, saving any newly earned ones
 const getAchievements = async (userId) => {
   const [user, trades, winningSales, prices] = await Promise.all([
-    User.findById(userId, 'cash portfolio savings loan shorts achievements lastResetAt').lean(),
-    Transaction.countDocuments({ userId, type: { $in: ['buy', 'sell'] } }),
-    Transaction.countDocuments({ userId, type: 'sell', realizedPnl: { $gt: 0 } }),
+    User.findById(userId),
+    Transaction.count("user_id = $1 AND type IN ('buy', 'sell')", [userId]),
+    Transaction.count("user_id = $1 AND type = 'sell' AND realized_pnl > 0", [userId]),
     loadPrices()
   ]);
 
@@ -37,9 +38,9 @@ const getAchievements = async (userId) => {
     const value = measure(stats);
     if (!earned.has(achievement.id) && value >= achievement.goal) {
       const earnedAt = new Date();
-      await User.updateOne(
-        { _id: userId, 'achievements.id': { $ne: achievement.id } },
-        { $push: { achievements: { id: achievement.id, earnedAt } } }
+      await db.query(
+        'UPDATE users SET achievements = achievements || $2::jsonb WHERE id = $1 AND NOT achievements @> $3::jsonb',
+        [userId, JSON.stringify([{ id: achievement.id, earnedAt }]), JSON.stringify([{ id: achievement.id }])]
       );
       earned.set(achievement.id, earnedAt);
     }

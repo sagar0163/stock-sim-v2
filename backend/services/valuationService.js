@@ -1,10 +1,11 @@
+const db = require('../db');
 const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Snapshot = require('../models/Snapshot');
 const pricing = require('./pricing');
 const recharge = require('./rechargeService');
 const { STARTING_BALANCE, SHORT } = require('../config/game');
-const { roundMoney, percent, fromCents } = require('../utils/money');
+const { roundMoney, percent, toCents, fromCents } = require('../utils/money');
 
 const CACHE_MS = 10000;
 
@@ -17,9 +18,10 @@ const weekStartKey = (now = new Date()) => {
   return dayKey(monday);
 };
 
+const PRICE_FIELDS = ['symbol', 'price', 'changePercent', 'sector', 'dayOpen', 'dayDate', 'ref', 'k', 'issued', 'makerShares'];
+
 const loadPrices = async (symbols) => {
-  const filter = symbols ? { symbol: { $in: symbols } } : {};
-  const stocks = await Stock.find(filter, 'symbol price changePercent sector dayOpen dayDate ref k issued makerShares').lean();
+  const stocks = await Stock.find(symbols ? 'symbol = ANY($1)' : '', symbols ? [symbols] : [], { fields: PRICE_FIELDS });
   return new Map(stocks.map((s) => [s.symbol, s]));
 };
 
@@ -54,38 +56,40 @@ const totalValue = (user, prices) => fromCents(user.portfolio.reduce(
   (user.shorts || []).reduce((sum, s) => sum + shortValue(s, prices.get(s.symbol)), 0) + user.cash + (user.savings || []).reduce((sum, s) => sum + s.cents, 0) - (user.loan?.cents || 0)
 ));
 
-// The value a player had when the period began. New players began with the starting cash.
-const baselineFor = (snapshots, userId, fromKey) => {
-  const list = snapshots.get(String(userId));
-  const first = list?.find((s) => s.date >= fromKey);
-  return first ? first.value : null;
-};
+// The value each player had when today and this week began: their first snapshot since then.
+// New players began with the starting cash.
+const openingValues = async (today, weekKey) => new Map((await db.rows(
+  `SELECT user_id,
+     (array_agg(value ORDER BY date))[1] AS weekly,
+     (array_agg(value ORDER BY date) FILTER (WHERE date >= $1))[1] AS daily
+   FROM snapshots WHERE date >= $2 GROUP BY user_id`, [today, weekKey]
+)).map((row) => [row.user_id, {
+  daily: row.daily === null ? null : fromCents(row.daily),
+  weekly: fromCents(row.weekly)
+}]));
 
 // Records today's opening value for every player who does not have one yet
 const recordSnapshots = async () => {
   const date = dayKey();
-  const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
-  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio savings loan shorts').lean()).filter((u) => !have.has(String(u._id)));
+  const users = await User.find(
+    "role <> 'bot' AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.user_id = users.id AND s.date = $1)", [date]
+  );
   if (!users.length) return 0;
 
   const prices = await loadPrices();
-  await Snapshot.bulkWrite(users.map((user) => ({
-    updateOne: {
-      filter: { userId: user._id, date },
-      update: { $setOnInsert: { value: totalValue(user, prices) } },
-      upsert: true
-    }
-  })), { ordered: false });
+  await db.query(
+    `INSERT INTO snapshots (user_id, date, value)
+     SELECT user_id, $1, value FROM unnest($2::text[], $3::bigint[]) AS s(user_id, value)
+     ON CONFLICT (user_id, date) DO NOTHING`,
+    [date, users.map((u) => u._id), users.map((u) => toCents(totalValue(u, prices)))]
+  );
   return users.length;
 };
 
 const todaysBaseline = async (userId, value) => {
-  const snapshot = await Snapshot.findOneAndUpdate(
-    { userId, date: dayKey() },
-    { $setOnInsert: { value } },
-    { upsert: true, returnDocument: 'after' }
-  ).lean();
-  return snapshot.value;
+  const date = dayKey();
+  await Snapshot.insert({ userId, date, value }, { conflict: '(user_id, date) DO NOTHING' });
+  return (await Snapshot.findOne('user_id = $1 AND date = $2', [userId, date])).value;
 };
 
 // The day everyone's opening value was last filled in. New players get theirs on signing up,
@@ -98,18 +102,11 @@ const computeStandings = async () => {
     recorded = dayKey();
   }
   const weekKey = weekStartKey();
-  const [users, prices, history] = await Promise.all([
-    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan shorts resets createdAt lastResetAt lessonCents').lean(),
+  const [users, prices, openings] = await Promise.all([
+    User.find("role <> 'bot'"),
     loadPrices(),
-    Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
+    openingValues(dayKey(), weekKey)
   ]);
-
-  const snapshots = new Map();
-  for (const s of history) {
-    const key = String(s.userId);
-    if (!snapshots.has(key)) snapshots.set(key, []);
-    snapshots.get(key).push(s);
-  }
 
   // Money a player bought is not a gain, so it is added to what they started with
   const deposited = await recharge.deposits(users);
@@ -126,8 +123,8 @@ const computeStandings = async () => {
     };
     const baselines = {
       all: STARTING_BALANCE + fromCents(deposited.get(String(user._id)) || 0),
-      daily: baselineFor(snapshots, user._id, dayKey()) ?? value,
-      weekly: baselineFor(snapshots, user._id, weekKey) ?? value
+      daily: openings.get(user._id)?.daily ?? value,
+      weekly: openings.get(user._id)?.weekly ?? value
     };
     entry.periods = Object.fromEntries(Object.entries(baselines).map(([period, base]) => {
       const pnl = roundMoney(value - base);

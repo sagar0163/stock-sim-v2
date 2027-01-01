@@ -25,9 +25,9 @@ const acceptable = (order) => (terms) => {
 
 const place = async (userId, { symbol, side, type, quantity, price }) => {
   const [stock, user, open] = await Promise.all([
-    Stock.findOne({ symbol }, 'symbol name price').lean(),
-    User.findById(userId, 'portfolio cash loan').lean(),
-    Order.countDocuments({ userId, status: 'open' })
+    Stock.findOne('symbol = $1', [symbol], { fields: ['symbol', 'name', 'price'] }),
+    User.findById(userId),
+    Order.count("user_id = $1 AND status = 'open'", [userId])
   ]);
   if (!stock) throw new HttpError(404, 'Stock not found');
   if (open >= MAX_OPEN) throw new HttpError(400, `You can have at most ${MAX_OPEN} waiting orders`);
@@ -37,7 +37,7 @@ const place = async (userId, { symbol, side, type, quantity, price }) => {
     const held = roundShares((user.portfolio.find((p) => p.symbol === symbol)?.quantity || 0) - pledged);
     if (!(held >= quantity)) throw new HttpError(400, 'Insufficient shares');
     // Shares already promised to other waiting sell orders cannot be promised twice
-    const promised = (await Order.find({ userId, symbol, side: 'sell', status: 'open' }, 'quantity').lean())
+    const promised = (await Order.find("user_id = $1 AND symbol = $2 AND side = 'sell' AND status = 'open'", [userId, symbol]))
       .reduce((sum, o) => sum + o.quantity, 0);
     if (promised + quantity > held + 1e-9) {
       throw new HttpError(400, `Your other waiting orders already cover ${promised} of your ${held} shares`);
@@ -49,21 +49,22 @@ const place = async (userId, { symbol, side, type, quantity, price }) => {
   if (type === 'stop' && price >= stock.price) {
     throw new HttpError(400, 'A stop-loss price must be below the present price');
   }
-  return Order.create({ userId, symbol, name: stock.name, side, type, quantity, price });
+  return Order.insert({ userId, symbol, name: stock.name, side, type, quantity, price });
 };
 
 const cancel = async (userId, id) => {
-  const order = await Order.findOneAndUpdate(
-    { _id: id, userId, status: 'open' },
-    { status: 'cancelled', closedAt: new Date() },
-    { returnDocument: 'after' }
-  ).lean();
+  const [order] = await Order.update(
+    "id = $1 AND user_id = $2 AND status = 'open'", [String(id).toLowerCase(), String(userId)],
+    { status: 'cancelled', closedAt: new Date() }
+  );
   if (!order) throw new HttpError(404, 'No waiting order with that id');
   return order;
 };
 
 // Thrown to abandon a trade whose order was cancelled while it was being made
 const GONE = new Error('Order is no longer open');
+
+const WAITING = "id = $1 AND status = 'open'";
 
 const fill = async (order) => {
   try {
@@ -73,13 +74,10 @@ const fill = async (order) => {
       quantity: order.quantity,
       accept: acceptable(order),
       // Closed in the same database transaction as the trade, so it cannot happen twice
-      onFill: async (session, transaction) => {
-        const result = await Order.updateOne(
-          { _id: order._id, status: 'open' },
-          { status: 'filled', filledPrice: transaction.price, closedAt: new Date() },
-          { session }
-        );
-        if (!result.matchedCount) throw GONE;
+      onFill: async (transaction) => {
+        const filled = await Order.update(WAITING, [order._id],
+          { status: 'filled', filledPrice: transaction.price, closedAt: new Date() });
+        if (!filled.length) throw GONE;
       }
     });
     return true;
@@ -87,10 +85,7 @@ const fill = async (order) => {
     // A stopped price or stopped market passes, so the order keeps waiting. Anything the
     // player lacks (cash, shares, room under the limit) ends it.
     if (error.status === 400 || error.status === 404) {
-      await Order.updateOne(
-        { _id: order._id, status: 'open' },
-        { status: 'failed', reason: error.message, closedAt: new Date() }
-      );
+      await Order.update(WAITING, [order._id], { status: 'failed', reason: error.message, closedAt: new Date() });
     } else if (error !== GONE && error.status !== 409 && error.status !== 503) {
       console.error(`Error filling order ${order._id}:`, error);
     }
@@ -100,9 +95,9 @@ const fill = async (order) => {
 
 // Carries out every waiting order whose price has been reached, oldest first
 const run = async () => {
-  const open = await Order.find({ status: 'open' }).sort({ createdAt: 1 }).lean();
+  const open = await Order.find("status = 'open'", [], { order: 'created_at, id' });
   if (!open.length) return 0;
-  const stocks = await Stock.find({ symbol: { $in: open.map((o) => o.symbol) } }, 'symbol price').lean();
+  const stocks = await Stock.find('symbol = ANY($1)', [open.map((o) => o.symbol)], { fields: ['symbol', 'price'] });
   const prices = new Map(stocks.map((s) => [s.symbol, roundMoney(s.price)]));
 
   let filled = 0;
@@ -111,7 +106,7 @@ const run = async () => {
     if (!await fill(order)) continue;
     filled += 1;
     // This trade moved the price, which later orders must see
-    const stock = await Stock.findOne({ symbol: order.symbol }, 'price').lean();
+    const stock = await Stock.findOne('symbol = $1', [order.symbol], { fields: ['price'] });
     prices.set(order.symbol, stock.price);
   }
   return filled;

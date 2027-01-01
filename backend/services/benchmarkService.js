@@ -6,18 +6,15 @@ const pricing = require('./pricing');
 const { percent } = require('../utils/money');
 
 // Prices with every dividend put back in, so that holding everything counts them too
-const currentPrices = async () => (await Stock.find({}, '-_id symbol price totalReturn').lean())
+const currentPrices = async () => (await Stock.find('', [], { fields: ['symbol', 'price', 'totalReturn'] }))
   .map(({ symbol, price, totalReturn }) => ({ symbol, price: price * (totalReturn || 1) }));
 
 // The comparison starts the first time it is asked for: on joining, or after starting again
 const startOf = async (userId, value) => {
-  const existing = await Benchmark.findOne({ userId }).lean();
+  const existing = await Benchmark.get(userId);
   if (existing) return existing;
-  return Benchmark.findOneAndUpdate(
-    { userId },
-    { $setOnInsert: { since: new Date(), value, prices: await currentPrices() } },
-    { upsert: true, returnDocument: 'after' }
-  ).lean();
+  await Benchmark.insert({ userId, value, prices: await currentPrices() }, { conflict: '(user_id) DO NOTHING' });
+  return Benchmark.get(userId);
 };
 
 const compare = async (userId, value) => {

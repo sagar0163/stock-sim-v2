@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
-const mongoose = require('mongoose');
+const db = require('./db');
 const security = require('./middleware/security');
 const compression = require('./middleware/compression');
 const economy = require('./services/economyService');
@@ -42,8 +42,8 @@ const createApp = () => {
     next();
   });
 
-  api.get('/health', (req, res) => {
-    const connected = mongoose.connection.readyState === 1;
+  api.get('/health', async (req, res) => {
+    const connected = await db.ping();
     const sound = !economy.problem;
     res.status(connected && sound ? 200 : 503).json({
       status: connected && sound ? 'ok' : 'unavailable',

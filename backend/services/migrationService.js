@@ -1,5 +1,5 @@
 // Converts accounts from version 2, which held dollar balances and no ledger
-const mongoose = require('mongoose');
+const db = require('../db');
 const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Snapshot = require('../models/Snapshot');
@@ -8,6 +8,8 @@ const ledger = require('./ledger');
 const economy = require('./economyService');
 const valuation = require('./valuationService');
 const { toCents, fromCents } = require('../utils/money');
+
+// Version 2 accounts are rows of `users` with legacy_balance and legacy_portfolio set.
 
 // What each old account becomes. Fails on figures that cannot be carried over exactly.
 const plan = (users, symbols) => users.map((user) => {
@@ -35,9 +37,10 @@ const plan = (users, symbols) => users.map((user) => {
   return { _id: user._id, username: user.username, cash, portfolio: [...holdings.values()], paidOut };
 });
 
-const readOld = async (session = null) => {
-  const users = await User.collection.find({ balance: { $exists: true } }, session ? { session } : {}).toArray();
-  const stocks = await Stock.find({}, 'symbol price').session(session).lean();
+const readOld = async () => {
+  const users = (await User.table.find('legacy_balance IS NOT NULL'))
+    .map((user) => ({ ...user, balance: user.legacyBalance, portfolio: user.legacyPortfolio }));
+  const stocks = await Stock.find('', [], { fields: ['_id', 'symbol', 'price'] });
   return { accounts: plan(users, new Set(stocks.map((s) => s.symbol))), stocks };
 };
 
@@ -53,24 +56,22 @@ const report = ({ accounts, stocks }) => ({
 // Returns a summary, or null when there is nothing to convert.
 const migrate = async ({ dryRun = false } = {}) => {
   if (!(await economy.needsMigration())) return null;
-  if (await LedgerEntry.exists({})) {
+  if (await LedgerEntry.exists()) {
     throw new Error('A ledger exists beside unconverted accounts. Restore the backup and convert with the server stopped.');
   }
   if (dryRun) return report(await readOld());
 
   let result;
-  await mongoose.connection.transaction(async (session) => {
-    const old = await readOld(session);
-    await economy.ensureBank(session);
-    await economy.fundMaker(session);
+  await db.transaction(async () => {
+    const old = await readOld();
+    await economy.ensureBank();
+    await economy.fundMaker();
 
     const held = new Map();
     for (const account of old.accounts) {
-      await User.collection.updateOne(
-        { _id: account._id },
-        { $set: { cash: account.cash, portfolio: account.portfolio }, $unset: { balance: '' } },
-        { session }
-      );
+      const user = await User.findById(account._id);
+      await User.save({ ...user, cash: account.cash, portfolio: account.portfolio });
+      await User.table.updateById(account._id, { legacyBalance: null, legacyPortfolio: null });
       await ledger.post({
         kind: 'convert',
         userId: account._id,
@@ -78,15 +79,15 @@ const migrate = async ({ dryRun = false } = {}) => {
           { account: 'bank', cents: -account.cash },
           { account: String(account._id), cents: account.cash }
         ]
-      }, session);
+      });
       for (const { symbol, quantity } of account.portfolio) {
         if (!held.has(symbol)) held.set(symbol, []);
         held.get(symbol).push({ userId: account._id, shares: quantity });
       }
     }
-    for (const stock of old.stocks) await economy.listStock(stock, session, held.get(stock.symbol));
+    for (const stock of old.stocks) await economy.listStock(stock, held.get(stock.symbol));
     // Values are now measured differently, so the daily and weekly tables start again
-    await Snapshot.deleteMany({ date: { $gte: valuation.weekStartKey() } }, { session });
+    await Snapshot.delete('date >= $1', [valuation.weekStartKey()]);
     result = report(old);
   });
 

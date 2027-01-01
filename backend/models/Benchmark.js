@@ -1,13 +1,10 @@
-const mongoose = require('mongoose');
+const Table = require('../db/table');
 
-// Where a player and the market stood when the comparison between them began
-const benchmarkSchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
-  since: { type: Date, default: Date.now },
-  // The player's total value then, in dollars
-  value: { type: Number, required: true },
-  // A list, not a map: symbols such as BRK.B cannot be used as database keys
-  prices: [{ _id: false, symbol: String, price: Number }]
+// Where a player and the market stood when the comparison between them began. `value` is the
+// player's total value then.
+module.exports = new Table('benchmarks', {
+  fields: ['userId', 'since', 'value', 'prices'],
+  key: ['userId'],
+  types: { value: 'money', prices: 'json' },
+  defaults: { since: () => new Date() }
 });
-
-module.exports = mongoose.model('Benchmark', benchmarkSchema);

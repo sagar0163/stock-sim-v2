@@ -16,7 +16,7 @@ const auth = asyncHandler(async (req, res, next) => {
   }
 
   // The account may have been removed since the token was issued
-  if (!(await User.exists({ _id: decoded.id }))) {
+  if (!(await User.table.exists('id = $1', [String(decoded.id)]))) {
     throw new HttpError(401, 'Account no longer exists');
   }
 
@@ -26,7 +26,7 @@ const auth = asyncHandler(async (req, res, next) => {
 
 // Use after auth. The role is read from the database so that revoking it takes effect at once.
 const requireAdmin = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id).select('role');
+  const user = await User.row(req.user.id, { fields: ['role'] });
   if (user?.role !== 'admin') {
     throw new HttpError(403, 'Administrator access required');
   }

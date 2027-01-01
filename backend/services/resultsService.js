@@ -2,7 +2,7 @@
 // against what the market expected. The price moves on the difference, not on the figure: good
 // results that were expected change nothing. The surprise is as likely to be bad as good, so
 // holding through results, or selling short before them, gains nothing on average.
-const mongoose = require('mongoose');
+const db = require('../db');
 const Stock = require('../models/Stock');
 const MarketEvent = require('../models/MarketEvent');
 const pricing = require('./pricing');
@@ -38,21 +38,21 @@ const describe = (stock, now = Date.now()) => {
   };
 };
 
-const report = (symbol, period, now, random) => exclusive(() => mongoose.connection.transaction(async (session) => {
-  const stock = await Stock.findOne({ symbol }, '-priceHistory').session(session).lean();
+const report = (symbol, period, now, random) => exclusive(() => db.transaction(async () => {
+  const stock = await Stock.findOne('symbol = $1', [symbol], { fields: Stock.withoutHistory });
   if (!stock || !pricing.isListed(stock) || stock.results?.period >= period) return null;
 
   // A company seen for the first time only gets its expectation and starts its count
   if (!stock.results?.expected) {
     const ratio = RESULTS.priceToEarnings[stock.sector] ?? RESULTS.usualPriceToEarnings;
-    await Stock.updateOne({ symbol }, {
+    await Stock.updateById(stock._id, {
       results: {
         period,
         expected: round((stock.price / ratio / 4) * (0.8 + random() * 0.4)),
         margin: round(0.08 + random() * 0.17),
         past: []
       }
-    }, { session });
+    });
     return null;
   }
   // A stopped price cannot take the news, so the report waits for the next day
@@ -70,7 +70,7 @@ const report = (symbol, period, now, random) => exclusive(() => mongoose.connect
   const movePercent = roundMoney((price / stock.price - 1) * 100);
   const change = roundMoney(price - dayOpen);
 
-  await Stock.updateOne({ symbol }, {
+  await Stock.updateById(stock._id, {
     price,
     previousPrice: stock.price,
     ref: pricing.refFor(price, stock.k, pricing.netSold(stock)),
@@ -84,10 +84,10 @@ const report = (symbol, period, now, random) => exclusive(() => mongoose.connect
       expected: round(profit * (1 + RESULTS.growth)),
       past: [...past, { date, sales: round(profit / margin), profit, expected, movePercent }].slice(-8)
     }
-  }, { session });
+  });
 
   const verdict = Math.abs(surprise) < 0.02 ? 'as expected' : surprise > 0 ? 'better than expected' : 'worse than expected';
-  await MarketEvent.create([{
+  await MarketEvent.insert({
     title: `${stock.name} (${symbol}) results ${verdict}`,
     description: `Profit a share was $${profit.toFixed(2)} against $${expected.toFixed(2)} expected. The price moved ${movePercent}% as the figures came out.`,
     type: verdict === 'as expected' ? 'neutral' : surprise > 0 ? 'positive' : 'negative',
@@ -95,14 +95,14 @@ const report = (symbol, period, now, random) => exclusive(() => mongoose.connect
     impact: Math.max(-20, Math.min(20, movePercent)),
     source: 'auto',
     endTime: new Date(now + DAY_MS)
-  }], { session });
+  });
   return movePercent;
 }));
 
 // Publishes whatever has fallen due. After days off, a company reports once, not once for each.
 const maybeRun = async (now = Date.now(), random = Math.random) => {
   if (pricing.isLive() || process.env.RESULTS === 'false') return;
-  const stocks = await Stock.find({ ref: { $gt: 0 }, status: { $ne: 'distressed' } }, 'symbol results.period').lean();
+  const stocks = await Stock.find("ref > 0 AND status <> 'distressed'", [], { fields: ['symbol', 'results'] });
   for (const { symbol, results } of stocks) {
     const period = periodOf(symbol, now);
     if (results?.period === undefined || results.period < period) await report(symbol, period, now, random);
@@ -111,7 +111,7 @@ const maybeRun = async (now = Date.now(), random = Math.random) => {
 
 // Who reports when, soonest first
 const calendar = async (now = Date.now()) => {
-  const stocks = await Stock.find({ 'results.expected': { $exists: true } }, 'symbol name results.expected').lean();
+  const stocks = await Stock.find("results->'expected' IS NOT NULL", [], { fields: ['symbol', 'name', 'results'] });
   return stocks
     .map((s) => ({ symbol: s.symbol, name: s.name, date: nextDateOf(s.symbol, now), expectedProfit: s.results.expected }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));

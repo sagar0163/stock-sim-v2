@@ -1,6 +1,5 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
-const connectDB = require('../config/db');
+const db = require('../db');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
 const pricing = require('../services/pricing');
@@ -8,8 +7,8 @@ const { roundMoney } = require('../utils/money');
 
 // Sets new prices, keeping the day's change figures and the market maker's figures in step.
 // With `reprice`, the effect of orders on the price is also re-based on the new price.
-const setPrices = async (filter, priceFor, { reprice = false, clearHistory = false } = {}) => {
-  const stocks = await Stock.find(filter, '-priceHistory').lean();
+const setPrices = async (where, params, priceFor, { reprice = false, clearHistory = false } = {}) => {
+  const stocks = await Stock.find(where, params, { fields: Stock.withoutHistory });
   if (!stocks.length) return;
   await Stock.bulkWrite(stocks.map((stock) => {
     const price = pricing.priceOf(priceFor(stock));
@@ -17,27 +16,25 @@ const setPrices = async (filter, priceFor, { reprice = false, clearHistory = fal
     const change = roundMoney(price - dayOpen);
     const k = reprice ? pricing.impactFor(price) : stock.k;
     return {
-      updateOne: {
-        filter: { _id: stock._id },
-        update: {
-          price,
-          previousPrice: reprice ? price : stock.price,
-          dayOpen,
-          change,
-          changePercent: dayOpen > 0 ? roundMoney((change / dayOpen) * 100) : 0,
-          ...(pricing.isListed(stock) && { k, ref: pricing.refFor(price, k, pricing.netSold(stock)) }),
-          ...(clearHistory && { priceHistory: [] })
-        }
-      }
+      _id: stock._id,
+      set: {
+        price,
+        previousPrice: reprice ? price : stock.price,
+        dayOpen,
+        change,
+        changePercent: dayOpen > 0 ? roundMoney((change / dayOpen) * 100) : 0,
+        ...(pricing.isListed(stock) && { k, ref: pricing.refFor(price, k, pricing.netSold(stock)) })
+      },
+      clearHistory
     };
   }));
 };
 
-const scalePrices = (filter, factor) => setPrices(filter, (stock) => stock.price * factor);
+const scalePrices = (where, params, factor) => setPrices(where, params, (stock) => stock.price * factor);
 
 const commands = {
   'list': async () => {
-    const stocks = await Stock.find({}, 'symbol name price changePercent sector');
+    const stocks = await Stock.find('', [], { fields: ['symbol', 'name', 'price', 'changePercent', 'sector'] });
     console.log('\n📈 Market Status:');
     console.log('='.repeat(60));
     stocks.forEach(s => {
@@ -48,23 +45,23 @@ const commands = {
   },
   
   'reset': async () => {
-    await setPrices({}, () => 100, { reprice: true, clearHistory: true });
+    await setPrices('', [], () => 100, { reprice: true, clearHistory: true });
     console.log('✅ All stock prices reset to $100');
   },
   
   'crash': async () => {
-    await scalePrices({}, 0.8);
+    await scalePrices('', [], 0.8);
     console.log('📉 Market crashed! All prices down 20%');
   },
   
   'boom': async () => {
-    await scalePrices({}, 1.2);
+    await scalePrices('', [], 1.2);
     console.log('📈 Market boom! All prices up 20%');
   },
   
   'promote': async (email) => {
-    const result = await User.updateOne({ email: email.toLowerCase() }, { role: 'admin' });
-    if (result.matchedCount === 0) {
+    const updated = await User.table.update('email = $1', [email.toLowerCase()], { role: 'admin' });
+    if (updated.length === 0) {
       console.error(`❌ No user with email ${email}`);
       process.exitCode = 1;
       return;
@@ -73,13 +70,13 @@ const commands = {
   },
   
   'sector': async (sector, change) => {
-    await scalePrices({ sector }, 1 + change);
+    await scalePrices('sector = $1', [sector], 1 + change);
     console.log(`✅ ${sector} sector adjusted by ${change * 100}%`);
   }
 };
 
 const run = async () => {
-  await connectDB();
+  await db.connect();
   
   const cmd = process.argv[2];
   const arg1 = process.argv[3];
@@ -108,6 +105,7 @@ const run = async () => {
     console.log('  node admin.js promote <email> - Make a user an administrator');
   }
   
+  await db.disconnect();
   process.exit();
 };
 

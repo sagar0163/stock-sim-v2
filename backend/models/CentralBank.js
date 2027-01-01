@@ -1,11 +1,5 @@
-const mongoose = require('mongoose');
+const Table = require('../db/table');
 
-// The central bank's published rules. Its money is the 'bank' account.
-const centralBankSchema = new mongoose.Schema({
-  _id: { type: String, default: 'state' },
-  // The policy rate, in percent a year
-  rate: { type: Number, required: true },
-  history: [{ _id: false, rate: Number, at: Date }]
-}, { versionKey: false });
-
-module.exports = mongoose.model('CentralBank', centralBankSchema);
+// The central bank's published rules. Its money is the 'bank' account. `rate` is the policy
+// rate, in percent a year.
+module.exports = new Table('central_bank', { fields: ['_id', 'rate', 'history'], types: { history: 'json' } });

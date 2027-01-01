@@ -1,5 +1,6 @@
 // Weekly goals, each with a lesson. None of them asks for a purchase, so that no one trades just to
 // finish one. They pay a badge and no money, so there is nothing to gain from extra accounts.
+const db = require('../db');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
 const Order = require('../models/Order');
@@ -53,11 +54,10 @@ const heldSince = (portfolio, trades, now) => portfolio.map(({ symbol }) => {
 const getChallenges = async (userId, now = new Date()) => {
   const week = weekStartKey(now);
   const [user, trades, stops, stocks] = await Promise.all([
-    User.findById(userId, 'portfolio challenges').lean(),
-    Transaction.find({ userId, type: { $in: ['buy', 'sell'] } }, 'symbol type quantity timestamp')
-      .sort({ timestamp: 1, _id: 1 }).lean(),
-    Order.countDocuments({ userId, type: 'stop', createdAt: { $gte: new Date(`${week}T00:00:00Z`) } }),
-    Stock.find({}, 'symbol sector').lean()
+    User.findById(userId),
+    Transaction.find("user_id = $1 AND type IN ('buy', 'sell')", [userId], { order: '"timestamp", id' }),
+    Order.count("user_id = $1 AND type = 'stop' AND created_at >= $2", [userId, new Date(`${week}T00:00:00Z`)]),
+    Stock.find('', [], { fields: ['symbol', 'sector'] })
   ]);
   const stats = {
     stops,
@@ -73,11 +73,11 @@ const getChallenges = async (userId, now = new Date()) => {
     const key = `${challenge.id}:${period}`;
     const value = measure(stats);
     if (!done.has(key) && value >= challenge.goal) {
-      const saved = await User.updateOne(
-        { _id: userId, challenges: { $not: { $elemMatch: { id: challenge.id, period } } } },
-        { $push: { challenges: { id: challenge.id, period } } }
+      const item = JSON.stringify([{ id: challenge.id, period }]);
+      const saved = await db.query(
+        'UPDATE users SET challenges = challenges || $2::jsonb WHERE id = $1 AND NOT challenges @> $2::jsonb', [userId, item]
       );
-      total += saved.modifiedCount;
+      total += saved.rowCount;
       done.add(key);
     }
     challenges.push({

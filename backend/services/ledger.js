@@ -1,10 +1,9 @@
-const Account = require('../models/Account');
+const db = require('../db');
 const LedgerEntry = require('../models/LedgerEntry');
-const Stock = require('../models/Stock');
 const { HttpError } = require('../utils/errors');
 const { thousandths } = require('../utils/shares');
 
-// Accounts kept in the Account collection; a player's account is on the user document
+// Accounts kept in the `accounts` table; a player's account is on the user's row
 const OWN_ACCOUNTS = new Set(['bank', 'supply', 'treasury', 'maker']);
 // Commercial banks' accounts are the game's own too, and like the vault can never go negative
 const isLender = (account) => account.startsWith('lender:');
@@ -28,49 +27,54 @@ const assertBalanced = (postings) => {
   }
 };
 
-// Records an entry and applies it to the game's own accounts. The caller changes the
-// player's account in the same database transaction.
-const post = async ({ kind, postings, userId, requestId }, session) => {
+const noMoney = (account) => new HttpError(503, isLender(account)
+  ? 'That bank does not have the money for this right now'
+  : 'The bank has no money left for this right now');
+
+// Adds to one of the game's own accounts, making it if it is new. The database refuses to let
+// any but 'supply' and 'treasury' go below zero.
+const addCents = async (account, cents) => {
+  try {
+    const { rowCount } = await db.query('UPDATE accounts SET cents = cents + $2 WHERE id = $1', [account, cents]);
+    if (!rowCount) await db.query('INSERT INTO accounts (id, cents) VALUES ($1, $2)', [account, cents]);
+  } catch (error) {
+    if (error.constraint === 'accounts_not_negative' && (account === 'bank' || isLender(account))) throw noMoney(account);
+    throw error;
+  }
+};
+
+// Records an entry and applies it to the game's own accounts, all in one transaction. The
+// caller changes the player's account in the same one.
+const post = async ({ kind, postings, userId, requestId }) => {
   const moved = postings.filter((p) => p.cents || p.shares);
   if (!moved.length) return;
   assertBalanced(moved);
 
-  for (const { account, cents, symbol, shares } of moved) {
-    if (!OWN_ACCOUNTS.has(account) && !isLender(account)) continue;
-    if (cents) {
-      const updated = await Account.findOneAndUpdate(
-        { _id: account }, { $inc: { cents } }, { upsert: true, returnDocument: 'after', session }
-      );
-      if (isLender(account) && updated.cents < 0) {
-        throw new HttpError(503, 'That bank does not have the money for this right now');
-      }
-      if (account === 'bank' && updated.cents < 0) {
-        throw new HttpError(503, 'The bank has no money left for this right now');
+  await db.transaction(async () => {
+    for (const { account, cents, symbol, shares } of moved) {
+      if (!OWN_ACCOUNTS.has(account) && !isLender(account)) continue;
+      if (cents) await addCents(account, cents);
+      if (shares) {
+        // The treasury's share balance is the negative of the shares it has issued
+        const [column, change] = account === 'maker' ? ['maker_shares', shares] : ['issued', -shares];
+        // The column holds exact thousandths, so errors cannot build up
+        await db.query(`UPDATE stocks SET ${column} = ${column} + $2::numeric(20,3) WHERE symbol = $1`, [symbol, change]);
       }
     }
-    if (shares) {
-      // The treasury's share balance is the negative of the shares it has issued
-      const [field, change] = account === 'maker' ? ['makerShares', shares] : ['issued', -shares];
-      // Rounded to thousandths in the database, so that errors cannot build up
-      await Stock.updateOne(
-        { symbol },
-        [{ $set: { [field]: { $round: [{ $add: [`$${field}`, change] }, 3] } } }],
-        { session, updatePipeline: true }
-      );
-    }
-  }
-  await LedgerEntry.create([{ kind, postings: moved, userId, requestId }], { session });
+    await LedgerEntry.insert({ kind, postings: moved, userId, requestId });
+  });
 };
 
-// Gives a player money from the bank's vault. Changes the user document; the caller saves it.
-// A negative amount takes money back into the vault.
-const grant = async (user, cents, kind, session) => {
+// Gives a player money from the bank's vault. Changes the user object, which the caller saves in
+// the same transaction: it must have been read (or built) inside that transaction, or a
+// repeated attempt would add the money twice. A negative amount takes money back.
+const grant = async (user, cents, kind) => {
   user.cash += cents;
   await post({
     kind,
     userId: user._id,
     postings: [{ account: 'bank', cents: -cents }, { account: String(user._id), cents }]
-  }, session);
+  });
 };
 
 module.exports = { post, grant, assertBalanced };

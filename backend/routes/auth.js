@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const mongoose = require('mongoose');
+const db = require('../db');
 const router = express.Router();
 const User = require('../models/User');
 const { generateToken, auth } = require('../middleware/auth');
@@ -34,18 +34,19 @@ router.post('/register', registerLimiter(), asyncHandler(async (req, res) => {
   const email = validate.email(req.body.email);
   const password = validate.newPassword(req.body.password);
 
-  if (await User.exists({ $or: [{ email }, { username }] })) {
+  if (await User.table.exists('email = $1 OR username = $2', [email, username])) {
     throw new HttpError(400, 'That username or email is already registered');
   }
 
   // Hashing is slow, so it is done before joining the queue that all trades wait in
-  const user = new User({ username, email, password, moneyDue: true });
-  await user.hashPassword();
+  const hash = await User.hashPassword(password);
 
-  // The account and its starting money are saved together
-  await exclusive(() => mongoose.connection.transaction(async (session) => {
-    await ledger.grant(user, toCents(STARTING_BALANCE), 'grant', session);
-    await user.save({ session });
+  // The account and its starting money are saved together. The account is made inside the
+  // transaction: one that had the money added already would get it again on a second attempt.
+  const user = await exclusive(() => db.transaction(async () => {
+    const added = await User.insert({ username, email, password: hash, moneyDue: true });
+    await ledger.grant(added, toCents(STARTING_BALANCE), 'grant');
+    return User.save(added);
   }));
   await valuation.todaysBaseline(user._id, STARTING_BALANCE);
   valuation.clearCache();
@@ -62,9 +63,10 @@ router.post('/login', authLimiter(), asyncHandler(async (req, res) => {
     throw new HttpError(400, 'Password is required');
   }
 
-  const user = await User.findOne({ email });
+  // PostgreSQL cannot hold a NUL character, so no account has one
+  const [user] = email.includes('\0') ? [] : await User.find('email = $1', [email]);
   // An unknown address takes as long to refuse as a wrong password
-  const matches = user ? await user.comparePassword(password) : await bcrypt.compare(password, NO_ACCOUNT_HASH);
+  const matches = user ? await User.comparePassword(user, password) : await bcrypt.compare(password, NO_ACCOUNT_HASH);
   if (!user || !matches) {
     throw new HttpError(400, 'Invalid credentials');
   }

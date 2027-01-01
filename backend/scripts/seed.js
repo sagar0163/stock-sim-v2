@@ -1,19 +1,18 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
+const db = require('../db');
 const Stock = require('../models/Stock');
 const LedgerEntry = require('../models/LedgerEntry');
 const economy = require('../services/economyService');
-const connectDB = require('../config/db');
 const { normalizeSector } = require('../config/game');
 const fs = require('fs');
 const path = require('path');
 
 const seedDB = async () => {
   try {
-    await connectDB();
+    await db.connect();
 
     // Replacing the companies would leave players holding shares that no longer exist
-    if (await LedgerEntry.exists({})) {
+    if (await LedgerEntry.exists()) {
       throw new Error('The market is already open, so its stocks cannot be replaced. To start over, drop the database first.');
     }
     if (await economy.needsMigration()) {
@@ -50,15 +49,17 @@ const seedDB = async () => {
     });
 
     // Validate everything first so that bad data never leaves the market empty
-    await Promise.all(stocksWithHistory.map(s => new Stock(s).validate()));
+    stocksWithHistory.forEach(s => Stock.check(s));
 
-    await Stock.deleteMany({});
-    console.log('🗑️  Cleared existing stocks');
-    await Stock.insertMany(stocksWithHistory);
+    await db.transaction(async () => {
+      await Stock.delete();
+      for (const stock of stocksWithHistory) await Stock.insert(stock);
+    });
+    console.log('🗑️  Replaced existing stocks');
     console.log(`✅ Successfully seeded ${STOCKS.length} stocks!`);
     await economy.open();
     console.log('🏦 Market opened');
-    
+    await db.disconnect();
     process.exit(0);
   } catch (error) {
     console.error('❌ Error seeding database:', error.message);

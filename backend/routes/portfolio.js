@@ -40,7 +40,7 @@ const describeHolding = (item, stock) => {
 
 // Get user's portfolio
 router.get('/', auth, asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id).lean();
+  const user = await User.findById(req.user.id);
   const [prices, putIn] = await Promise.all([
     valuation.loadPrices([...user.portfolio, ...(user.shorts || [])].map((p) => p.symbol)),
     // Money bought in the shop was put in, not earned
@@ -123,8 +123,8 @@ router.post('/sell', auth, trade('sell'));
 router.get('/:symbol', auth, asyncHandler(async (req, res) => {
   const symbol = validate.symbol(req.params.symbol);
   const [user, stock] = await Promise.all([
-    User.findById(req.user.id, 'portfolio').lean(),
-    Stock.findOne({ symbol }, '-priceHistory').lean()
+    User.findById(req.user.id),
+    Stock.findOne('symbol = $1', [symbol], { fields: Stock.withoutHistory })
   ]);
   if (!stock) {
     throw new HttpError(404, 'Stock not found');
