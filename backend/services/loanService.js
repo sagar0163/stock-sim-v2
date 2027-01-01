@@ -101,7 +101,11 @@ const borrow = (userId, { bank: bankId, symbol, quantity, cents }) => change(use
   const held = user.portfolio.find((p) => p.symbol === symbol)?.quantity || 0;
   const waiting = (await Order.find("user_id = $1 AND symbol = $2 AND side = 'sell' AND status = 'open'", [user._id, symbol]))
     .reduce((sum, o) => sum + o.quantity, 0);
-  if (quantity > roundShares(held - waiting)) throw new HttpError(400, 'You do not have that many shares free to pledge');
+  if (quantity > roundShares(held - waiting)) {
+    throw new HttpError(400, waiting && quantity <= held
+      ? 'Your waiting sell orders cover those shares. Cancel one before pledging them'
+      : 'You do not have that many shares free to pledge');
+  }
 
   if (cents < toCents(BANKING.minLoan)) throw new HttpError(400, `The smallest loan is ${dollars(toCents(BANKING.minLoan))}`);
   const value = toCents(await collateralPrice(symbol) * quantity);

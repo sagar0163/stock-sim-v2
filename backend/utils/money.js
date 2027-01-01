@@ -7,4 +7,7 @@ const percent = (part, whole) => (whole > 0 ? roundMoney((part / whole) * 100) :
 const toCents = (dollars) => Math.round(roundMoney(dollars) * 100);
 const fromCents = (cents) => cents / 100;
 
-module.exports = { roundMoney, percent, toCents, fromCents };
+// A price per share, which may be a fraction of a cent
+const roundPrice = (amount) => Math.round(amount * 10000) / 10000;
+
+module.exports = { roundMoney, roundPrice, percent, toCents, fromCents };

@@ -106,9 +106,10 @@ positionLimit: the most you can put into one company, or null with real prices
 ```
 POST /api/portfolio/buy
 Headers: Authorization: Bearer <token>
-Body: { symbol: "AAPL", quantity: 10, requestId?, worstTotal? }
+Body: { symbol: "AAPL", quantity: 10, reason?, requestId?, worstTotal? }
 quantity: from 0.001 to 1,000,000 shares, with up to three decimals
 requestId: optional, 8-64 characters; repeating it does not trade again
+reason: optional, why you are buying: news, results, trend, value or guess
 worstTotal: optional, the most you will pay in dollars, including the fee
 Response: { message, transaction: { symbol, name, quantity, price, fee, total, realizedPnl }, balance }
 price: average per share before the fee; total: amount paid, including the fee
@@ -131,8 +132,9 @@ Orders that wait for a price (Authorization required):
   POST /api/short/cover      { symbol }   buys back the whole position
 limit: the average per share, before the fee, is never worse than price
 stop: sells only; once the price is at or below price, sells at whatever is offered
-Cash and shares are not set aside. An order that cannot be paid for when its price comes
-is marked failed. At most 20 can wait. Starting again removes them.
+Cash is not set aside: an order that cannot be paid for when its price comes is marked failed.
+Shares are: waiting sell orders cannot together cover more shares than you hold, pledged shares
+cannot take one, and shares covered by one cannot be pledged for a loan. At most 20 can wait. Starting again removes them.
 
 POST /api/portfolio/sell
 Headers: Authorization: Bearer <token>

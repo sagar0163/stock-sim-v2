@@ -39,7 +39,7 @@ describe('trading', () => {
     const { body } = await t.request('/api/portfolio', { token: player.token });
     assert.equal(body.portfolio[0].quantity, 15);
     assert.equal(body.portfolio[0].invested, 1653.35);
-    assert.equal(body.portfolio[0].avgPrice, 1653.35 / 15);
+    assert.equal(body.portfolio[0].avgPrice, 110.2233);
     assert.equal(body.portfolio[0].currentValue, 1946.09);
     assert.equal(body.portfolio[0].pnl, 292.74);
     assert.equal(body.totalValue, 100292.74);

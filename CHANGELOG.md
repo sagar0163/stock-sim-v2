@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Fixed: trade awards are dated when earned, not when first viewed; average prices are rounded; refusing to pledge shares that a waiting sell order covers now says so; the API docs list the buy reasons and say which shares orders set aside.
 - Bot traders look at the market five times as often, and more often while they hold nothing, so a new market is not left without trades.
 - PostgreSQL replaces MongoDB. Set `DATABASE_URL` instead of `MONGODB_URI` (tests: `TEST_DATABASE_URL`). A game stored in MongoDB is not converted.
 - Fixed: a transaction that the database ran again could give a new account its starting money twice.

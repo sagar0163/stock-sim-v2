@@ -628,7 +628,7 @@
         </template>
         <template v-else-if="guide.step === 1">
           <h3 id="guide-title">Hold to buy or sell</h3>
-          <p>Press and hold <strong>Buy</strong> or <strong>Sell</strong>. The number of shares grows while you hold.</p>
+          <p>Press and hold <strong>Buy</strong> or <strong>Sell</strong>. The number of shares grows while you hold. You can buy part of a share, so a high price does not shut you out.</p>
           <p><strong>Letting go places the order.</strong> To cancel, slide away before you let go. A quick tap lets you type an exact amount and check it first.</p>
           <p v-if="market.costs.spread">Buying and then selling costs about {{ ((market.costs.spread + 2 * market.costs.feeRate) * 100).toFixed(1) }}%, and large orders move the price.</p>
         </template>

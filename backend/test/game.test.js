@@ -66,6 +66,21 @@ describe('game features', () => {
     assert.equal(later.since, first.since);
   });
 
+  it('dates trade awards from the trade, and rounds average prices', async () => {
+    const player = await t.register();
+    await t.order(player, 'buy', 'AAPL', 0.3);
+    const traded = (await t.request('/api/transactions', { token: player.token })).body.transactions[0].timestamp;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { achievements } = (await t.request('/api/account/achievements', { token: player.token })).body;
+    assert.equal(achievements.find((a) => a.id === 'first-trade').earnedAt, traded);
+
+    const [{ avgPrice }] = (await t.request('/api/portfolio', { token: player.token })).body.portfolio;
+    assert.equal(avgPrice, Math.round(avgPrice * 10000) / 10000);
+    const me = await t.request('/api/auth/me', { token: player.token });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.portfolio[0].avgPrice, avgPrice);
+  });
+
   it('awards achievements once', async () => {
     const player = await t.register();
     const get = async () => (await t.request('/api/account/achievements', { token: player.token })).body.achievements;
