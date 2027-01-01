@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- PostgreSQL replaces MongoDB. Set `DATABASE_URL` instead of `MONGODB_URI` (tests: `TEST_DATABASE_URL`). A game stored in MongoDB is not converted.
+- Fixed: a transaction that the database ran again could give a new account its starting money twice.
+
 ## [3.0.0] - Unreleased
 
 **Upgrading:** back up the database, stop the server and run `npm run migrate` once. See "Upgrading from 2.0" in the README.

@@ -7,12 +7,14 @@
 - **Target Users**: Aspiring traders, finance students, casual gamers
 
 ## Tech Stack
-- **Backend**: Node.js + Express.js + MongoDB
+- **Backend**: Node.js + Express.js + PostgreSQL
 - **Frontend**: Vue.js 3 + plain CSS, served by the backend
 - **Real-time**: Socket.io for live price updates
 - **Auth**: JWT tokens
 
 ## Data Models
+
+The shapes below are the objects the code works with. How they are stored (tables, constraints and indexes) is in `backend/db/schema.sql`. Ids are 24-character hex strings.
 
 ### User
 ```javascript
@@ -56,7 +58,7 @@
 ### Transaction
 ```javascript
 {
-  userId: ObjectId,
+  userId: String,
   symbol: String,
   type: String,          // "buy" or "sell"
   quantity: Number,
@@ -81,7 +83,7 @@
 {
   kind: String,          // issue, grant, trade, topup, reset or convert
   postings: [{ account: String, cents: Number, symbol: String, shares: Number }],  // each balances to zero
-  userId: ObjectId,
+  userId: String,
   requestId: String,
   createdAt: Date
 }
