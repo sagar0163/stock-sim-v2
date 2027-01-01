@@ -96,6 +96,8 @@ class MarketSimulator {
   start(intervalMs = MARKET.tickMs) {
     if (this.running) return;
     this.running = true;
+    this.intervalMs = intervalMs;
+    this.pricedAt = Date.now();
     console.log(`Starting market in ${this.mode} mode (every ${intervalMs} ms)`);
 
     // The next tick is scheduled only after this one finishes, so ticks never overlap
@@ -114,6 +116,11 @@ class MarketSimulator {
         this.createRandomEvent().catch((error) => console.error('Error creating news:', error));
       }, MARKET.autoNewsMs);
     }
+  }
+
+  // True when a running market has not saved prices for a long time
+  stalled() {
+    return Boolean(this.running) && Date.now() - this.pricedAt > Math.max(60000, this.intervalMs * 6);
   }
 
   stop() {
@@ -149,16 +156,25 @@ class MarketSimulator {
       if (updates.length) await Stock.bulkWrite(updates);
       await history.record(date);
     });
+    this.pricedAt = Date.now();
 
-    await lifecycle.maybeRun();
-    await growth.maybeRun();
-    await bots.maybeRun();
-    await stories.maybeRun((news) => this.publishStory(news)).catch((error) => console.error('Error telling a story:', error));
-    await loans.maybeRun();
-    await shorts.maybeRun().catch((error) => console.error('Error checking short positions:', error));
-    await dividends.maybeRun().catch((error) => console.error('Error paying dividends:', error));
-    await results.maybeRun().catch((error) => console.error('Error publishing results:', error));
-    await orders.run();
+    // Each step stands alone, so that one that fails does not stop the ones after it
+    const step = async (doing, work) => {
+      try {
+        await work();
+      } catch (error) {
+        console.error(`Error ${doing}:`, error);
+      }
+    };
+    await step('listing and delisting companies', () => lifecycle.maybeRun());
+    await step('growing the money supply', () => growth.maybeRun());
+    await step('running the bot traders', () => bots.maybeRun());
+    await step('telling a story', () => stories.maybeRun((news) => this.publishStory(news)));
+    await step('checking loans', () => loans.maybeRun());
+    await step('checking short positions', () => shorts.maybeRun());
+    await step('paying dividends', () => dividends.maybeRun());
+    await step('publishing results', () => results.maybeRun());
+    await step('filling waiting orders', () => orders.run());
 
     await this.broadcast();
   }
@@ -184,10 +200,13 @@ class MarketSimulator {
 
   // Saves a market event and, in simulated mode, moves the prices of its sectors
   // One part of a story: each sector it touches moves by its own amount
+  // Saves a story's news and moves the prices. The caller is already in the queue (see
+  // storyService.advance), so this must not join it again. Returns what tells the players,
+  // to be called once the change is saved.
   async publishStory({ title, description, moves }) {
     const moved = moves.filter((m) => Math.abs(m.percent) >= 0.05);
     const size = moved.reduce((most, m) => (Math.abs(m.percent) > Math.abs(most) ? m.percent : most), 0);
-    return this.createEvent({
+    const event = await this.recordEvent({
       title, description, source: 'story',
       type: 'neutral',
       sectors: moves.some((m) => m.symbol) ? ['Finance'] : moves.map((m) => m.sector),
@@ -195,48 +214,53 @@ class MarketSimulator {
       impact: Math.max(-20, Math.min(20, Math.round(size * 100) / 100)),
       durationMs: 60 * 60 * 1000
     });
+    return () => this.announce(event);
   }
 
-  async createEvent({ title, description, type, sectors, impact, moves, durationMs, source = 'admin' }) {
+  async createEvent(details) {
+    return this.announce(await exclusive(() => this.recordEvent(details)));
+  }
+
+  async recordEvent({ title, description, type, sectors, impact, moves, durationMs, source = 'admin' }) {
     // Without separate moves, every named sector moves by the same amount
     const percents = new Map((moves || sectors.map((sector) => ({ sector, percent: impact }))).map((m) => [m.symbol || m.sector, m.percent]));
-    const event = await exclusive(async () => {
-      const news = {
-        title, description, type, sectors, impact, moves, source,
-        endTime: new Date(Date.now() + durationMs)
-      };
-      MarketEvent.validate(news);
+    const news = {
+      title, description, type, sectors, impact, moves, source,
+      endTime: new Date(Date.now() + durationMs)
+    };
+    MarketEvent.validate(news);
 
-      if (this.mode === 'simulated' && [...percents.values()].some(Boolean)) {
-        const date = pricing.dayKey();
-        const names = [...percents.keys()];
-        const stocks = await Stock.find('sector = ANY($1) OR symbol = ANY($1)', [names], { fields: PRICE_FIELDS });
-        const updates = stocks
-          // News cannot move a price that has stopped for the day, or move one past the limit
-          .filter((stock) => percents.has(stock.symbol) || !pricing.isHalted(stock, date))
-          .map((stock) => {
-            const dayOpen = pricing.openOf(stock, date);
-            const { upper, lower } = pricing.limits(dayOpen);
-            const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-            // News about one company is not held back by the daily limit, or the rest of it would
-            // be there for the taking. Its day then counts from the new price.
-            const own = percents.has(stock.symbol);
-            const wanted = mid * (1 + percents.get(own ? stock.symbol : stock.sector) / 100);
-            const moved = own ? wanted : Math.max(lower, Math.min(upper, wanted));
-            const price = Math.max(0.01, moved);
-            const beyond = own && (price >= upper || price <= lower);
-            return priceUpdate(stock, price, beyond ? pricing.priceOf(price) : dayOpen, date);
-          });
-        if (updates.length) await Stock.bulkWrite(updates);
-      }
-      // Saved after the prices move, so nobody can read the news and trade at the old price
-      return MarketEvent.insert(news);
-    });
+    if (this.mode === 'simulated' && [...percents.values()].some(Boolean)) {
+      const date = pricing.dayKey();
+      const names = [...percents.keys()];
+      const stocks = await Stock.find('sector = ANY($1) OR symbol = ANY($1)', [names], { fields: PRICE_FIELDS });
+      const updates = stocks
+        // News cannot move a price that has stopped for the day, or move one past the limit
+        .filter((stock) => percents.has(stock.symbol) || !pricing.isHalted(stock, date))
+        .map((stock) => {
+          const dayOpen = pricing.openOf(stock, date);
+          const { upper, lower } = pricing.limits(dayOpen);
+          const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
+          // News about one company is not held back by the daily limit, or the rest of it would
+          // be there for the taking. Its day then counts from the new price.
+          const own = percents.has(stock.symbol);
+          const wanted = mid * (1 + percents.get(own ? stock.symbol : stock.sector) / 100);
+          const moved = own ? wanted : Math.max(lower, Math.min(upper, wanted));
+          const price = Math.max(0.01, moved);
+          const beyond = own && (price >= upper || price <= lower);
+          return priceUpdate(stock, price, beyond ? pricing.priceOf(price) : dayOpen, date);
+        });
+      if (updates.length) await Stock.bulkWrite(updates);
+    }
+    // Saved after the prices move, so nobody can read the news and trade at the old price
+    return MarketEvent.insert(news);
+  }
 
-    // News can carry a price past waiting orders
-    await orders.run();
+  // Tells the players, and fills any order the news carried a price past
+  async announce(event) {
+    await orders.run().catch((error) => console.error('Error filling waiting orders:', error));
     if (this.io) this.io.emit('market-event', event);
-    await this.broadcast();
+    await this.broadcast().catch((error) => console.error('Error sending prices:', error));
     return event;
   }
 

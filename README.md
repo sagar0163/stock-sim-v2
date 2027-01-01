@@ -80,6 +80,10 @@ cd backend
 npm run admin -- promote you@example.com
 ```
 
+## Backups
+
+`make backup` saves the Docker Compose database to `backups/`. `make restore FILE=backups/<name>.dump` stops the game, puts that copy back and starts it again. Nothing runs these for you: schedule the backup, and keep a copy on another disk.
+
 ## Upgrading from a MongoDB version
 
 This version keeps everything in PostgreSQL. There is no converter for a game stored in MongoDB: it starts with an empty database, which you seed as above. Keep the old version if you need its accounts.

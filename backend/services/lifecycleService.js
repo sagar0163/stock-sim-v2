@@ -128,7 +128,7 @@ const distress = async (stock) => {
 
 // One day: failures and recoveries, then new clouds, then a possible new company.
 // `random` gives numbers from 0 up to 1, so that tests can decide what happens.
-const daily = async (random = Math.random) => exclusive(async () => {
+const runDay = async (random) => {
   const settings = MARKET.lifecycle;
   const report = { listed: [], distressed: [], failed: [], recovered: [] };
   const stocks = await Stock.find('ref IS NOT NULL', [], { fields: Stock.withoutHistory });
@@ -178,17 +178,23 @@ const daily = async (random = Math.random) => exclusive(async () => {
     }
   }
   return report;
-});
+};
+
+// All of a day is saved, or none of it
+const daily = async (random = Math.random) => exclusive(() => db.transaction(() => runDay(random)));
 
 // Runs once for each day. The first day the market is seen only starts the count.
+// The day is marked as done in the same transaction as its work, so a failure is tried again
 const maybeRun = async () => {
   if (pricing.isLive() || process.env.LIFECYCLE === 'false') return null;
   const today = pricing.dayKey();
-  const state = await LifecycleState.get('state');
-  if (state?.day === today) return null;
-  await LifecycleState.insert({ _id: 'state', day: today }, { conflict: '(id) DO UPDATE SET day = excluded.day' });
-  if (!state) return null;
-  return daily();
+  if ((await LifecycleState.get('state'))?.day === today) return null;
+  return exclusive(() => db.transaction(async () => {
+    const state = await LifecycleState.get('state');
+    if (state?.day === today) return null;
+    await LifecycleState.insert({ _id: 'state', day: today }, { conflict: '(id) DO UPDATE SET day = excluded.day' });
+    return state ? runDay(Math.random) : null;
+  }));
 };
 
 module.exports = { daily, maybeRun, fail };

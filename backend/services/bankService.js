@@ -65,17 +65,18 @@ const writeOff = (id, cents) => ledger.post({
 });
 
 // A bad year: the bank loses some of its own money, but keeps the reserve behind savings
-const lose = (id) => exclusive(() => db.transaction(async () => {
+const loseNow = (id) => db.transaction(async () => {
   const cash = await cashOf(id);
   const saved = (await savers(id)).reduce((sum, u) => sum + savedIn(u, id), 0);
   const keep = Math.ceil((saved * CENTRAL_BANK.reservePercent) / 100);
   const lost = Math.min(Math.floor(cash * 0.3), Math.max(0, cash - keep));
   if (lost) await writeOff(id, lost);
-}));
+});
+const lose = (id) => exclusive(() => loseNow(id));
 
 // The bank fails. The central bank pays savings up to its limit; what is left in the bank
 // is shared over the rest; loans pass to another bank; and its shares are written off.
-const fail = (id) => exclusive(() => db.transaction(async () => {
+const failNow = (id) => db.transaction(async () => {
   const bank = await Bank.get(id);
   if (!bank || bank.failedAt) return;
   const cash = await cashOf(id);
@@ -117,7 +118,8 @@ const fail = (id) => exclusive(() => db.transaction(async () => {
   await Bank.save(bank);
   const stock = await Stock.findOne('symbol = $1', [bank.symbol]);
   if (stock) await lifecycle.fail(stock);
-}));
+});
+const fail = (id) => exclusive(() => failNow(id));
 
 // The central bank lends a bank that is short of cash what it needs to pay its savers
 const cover = async (id, cents) => {
@@ -211,4 +213,4 @@ const offers = async () => {
   }));
 };
 
-module.exports = { open, offers, accountOf, lose, fail, cover, settle, reprice };
+module.exports = { open, offers, accountOf, lose, loseNow, fail, failNow, cover, settle, reprice };

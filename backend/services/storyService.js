@@ -4,6 +4,8 @@
 // prices move at once to the average of the endings still possible, given what has been said.
 // The average move still to come is then zero: acting on a clue cannot expect to profit,
 // though the player who weighs it well knows which way the risk lies.
+const db = require('../db');
+const { exclusive } = require('../utils/queue');
 const Story = require('../models/Story');
 const Stock = require('../models/Stock');
 const TEMPLATES = require('./storyTemplates');
@@ -101,28 +103,40 @@ const createForBank = async (random = Math.random) => {
   return start(chosen, [{ symbol: bank.symbol, weight: 1 }], random, { bank: bank._id, name: bank.name });
 };
 
+// The next beat of one story. Returns what `publish` gave back.
+const tell = async (story, publish, now) => {
+  const step = story.step + 1;
+  const claimed = await Story.update('id = $1 AND step = $2', [story._id, story.step],
+    { step, done: step >= BEATS.length, nextAt: new Date(now.getTime() + STORIES.beatMs) });
+  if (!claimed.length) return null;
+  const [title, description] = wording(story, step);
+  const moves = movesAt(story, step);
+  // A rates story ends with the committee's decision
+  if (step >= BEATS.length) {
+    const ending = template(story.template).outcomes.find((o) => o.name === story.outcome);
+    const direction = ending.rate;
+    if (direction) await policy.step(direction);
+  }
+  const announce = await publish({ title, description, moves });
+  // After the news, so that the price has moved before the shares are written off
+  if (step >= BEATS.length && story.bank) {
+    const { bank } = template(story.template).outcomes.find((o) => o.name === story.outcome);
+    if (bank) await bankService[`${bank}Now`](story.bank);
+  }
+  return announce;
+};
+
 // Publishes the next beat of every story that is due. `publish` moves prices and saves the news.
 // The step is claimed first, so a beat cannot be published twice.
 const advance = async (publish, now = new Date()) => {
   const due = await Story.find('NOT done AND next_at <= $1', [now]);
   for (const story of due) {
-    const step = story.step + 1;
-    const claimed = await Story.update('id = $1 AND step = $2', [story._id, story.step],
-      { step, done: step >= BEATS.length, nextAt: new Date(now.getTime() + STORIES.beatMs) });
-    if (!claimed.length) continue;
-    const [title, description] = wording(story, step);
-    const moves = movesAt(story, step);
-    // A rates story ends with the committee's decision
-    if (step >= BEATS.length) {
-      const ending = template(story.template).outcomes.find((o) => o.name === story.outcome);
-      const direction = ending.rate;
-      if (direction) await policy.step(direction);
-    }
-    await publish({ title, description, moves });
-    // After the news, so that the price has moved before the shares are written off
-    if (step >= BEATS.length && story.bank) {
-      const { bank } = template(story.template).outcomes.find((o) => o.name === story.outcome);
-      if (bank) await bankService[bank](story.bank);
+    // A step is saved whole or not at all, and one that fails does not hold up other stories
+    try {
+      const announce = await exclusive(() => db.transaction(() => tell(story, publish, now)));
+      if (typeof announce === 'function') await announce();
+    } catch (error) {
+      console.error('Error telling a story:', error);
     }
   }
 };

@@ -23,8 +23,9 @@ const record = async (date = pricing.dayKey()) => {
   const stocks = await currentPrices();
   if (!stocks.length) return;
   const index = await MarketIndex.get('market');
-  const before = new Map((index?.prices || []).map((s) => [s.symbol, s.price]));
-  const moves = stocks.filter((s) => before.get(s.symbol) > 0).map((s) => s.price / before.get(s.symbol));
+  const now = new Map(stocks.map((s) => [s.symbol, s.price]));
+  // A company that has gone since the last look has failed, and counts as a fall to nothing
+  const moves = (index?.prices || []).filter((s) => s.price > 0).map((s) => (now.get(s.symbol) || 0) / s.price);
   const move = moves.length ? moves.reduce((sum, m) => sum + m, 0) / moves.length : 1;
   const level = (index?.level || START_LEVEL) * move;
 
