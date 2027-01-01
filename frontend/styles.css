@@ -124,7 +124,8 @@ tbody tr { border-top: 1px solid var(--line); }
 tr.me { background: var(--surface-2); }
 .badge { display: inline-block; font-size: .72rem; text-transform: uppercase; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); }
 .badge.buy, .badge.positive { color: var(--up); }
-.badge.sell, .badge.negative { color: var(--down); }
+.badge.sell, .badge.short, .badge.negative { color: var(--down); }
+.badge.cover { color: var(--up); }
 .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
 
 .allocation { display: flex; height: 14px; border-radius: 99px; overflow: hidden; margin: 12px 0; background: var(--surface-2); }
@@ -280,3 +281,5 @@ main#content:has(> .floor) { max-width: 1440px; }
 .versus { margin-block: var(--gap); }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.toolbar label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.toolbar label.check input { min-height: 0; width: 20px; height: 20px; }

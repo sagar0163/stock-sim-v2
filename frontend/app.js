@@ -265,10 +265,42 @@ createApp({
       };
     }).sort((a, b) => b.currentValue - a.currentValue));
 
+    // What buying back would leave, moving in step with the live price
+    const shorts = computed(() => (portfolio.value?.shorts || []).map((item) => {
+      const price = quotes[item.symbol]?.price ?? item.currentPrice;
+      const value = round(item.locked - ((item.locked - item.value) * price) / (item.currentPrice || price));
+      const pnl = round(value - item.putUp);
+      return { ...item, currentPrice: price, value, pnl, pnlPercent: item.putUp ? (pnl / item.putUp) * 100 : 0 };
+    }));
+
+    const short = reactive({ data: null, symbol: '', quantity: null, accept: false });
+    const loadShorts = () => run('short', async () => { short.data = await api('/short'); });
+    const shortSale = computed(() => {
+      const price = quotes[short.symbol]?.price;
+      if (!price || !(short.quantity > 0)) return null;
+      const amount = price * short.quantity;
+      return { amount, putUp: (amount * (short.data?.marginPercent || 0)) / 100 };
+    });
+    const sendShort = (path, body, done) => run('shortOrder', async () => {
+      const data = await api('/short/' + path, { method: 'POST', body: { ...body, requestId: newRequestId() } });
+      user.value.balance = data.balance;
+      done(data.transaction);
+      await refreshAfterTrade();
+      loadShorts();
+    });
+    const openShort = () => sendShort('open', { symbol: short.symbol, quantity: short.quantity, acceptRisk: short.accept }, (t) => {
+      Object.assign(short, { quantity: null, accept: false });
+      toast(`Sold ${t.quantity} ${t.symbol} short at ${money(t.price)}`);
+    });
+    const coverShort = (symbol) => sendShort('cover', { symbol }, (t) => {
+      toast(`Bought back ${t.symbol}: ${signedMoney(t.realizedPnl)}`);
+    });
+
     const totals = computed(() => {
       const data = portfolio.value;
       if (!data) return null;
-      const value = round(holdings.value.reduce((sum, p) => sum + p.currentValue, data.balance));
+      const invested = holdings.value.reduce((sum, p) => sum + p.currentValue, data.balance);
+      const value = round(shorts.value.reduce((sum, s) => sum + s.value, invested));
       const startOfDay = data.totalValue - data.dailyPnL;
       const pnl = round(value - data.initialBalance);
       const daily = round(value - startOfDay);
@@ -764,7 +796,7 @@ createApp({
     const loaders = {
       dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); loadLessons(); },
       market: loadStocks,
-      portfolio: () => { loadPortfolio(); loadOrders(); },
+      portfolio: () => { loadPortfolio(); loadOrders(); loadShorts(); },
       leaderboard: () => { loadRanks(); loadEconomy(); },
       watchlist: loadWatchlist,
       history: () => loadHistory(),
@@ -864,7 +896,7 @@ createApp({
       stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, buyCost, sellCost, focus, economy, centralRate,
       predictions, prediction, onPredict, lean, holdOrder,
       stageClose, openStage, guide, guideDialog, showGuide, endGuide,
-      portfolio, holdings, totals, allocation, confirmReset, resetAccount,
+      portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
       history, loadHistory, clearHistoryFilters, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
       ranks, loadRanks, awards, earnedCount, lessons, answerLesson, news, isRunning,

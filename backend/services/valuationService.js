@@ -3,7 +3,7 @@ const Stock = require('../models/Stock');
 const Snapshot = require('../models/Snapshot');
 const pricing = require('./pricing');
 const recharge = require('./rechargeService');
-const { STARTING_BALANCE } = require('../config/game');
+const { STARTING_BALANCE, SHORT } = require('../config/game');
 const { roundMoney, percent, fromCents } = require('../utils/money');
 
 const CACHE_MS = 10000;
@@ -26,10 +26,32 @@ const loadPrices = async (symbols) => {
 // What a holding would fetch if sold to the market maker now, in cents
 const sellValue = (item, stock) => (stock ? pricing.quote(stock, 'sell', item.quantity).total : item.cost);
 
+// What closing a short would leave the player: the locked money less the cost of buying back
+const shortValue = (item, stock) => (stock ? item.held - pricing.quote(stock, 'buy', item.quantity).total : item.held);
+
+// One short position as the player is shown it
+const describeShort = (item, stock) => {
+  const value = shortValue(item, stock);
+  const pnl = fromCents(value - item.margin);
+  return {
+    symbol: item.symbol,
+    name: item.name,
+    quantity: item.quantity,
+    currentPrice: stock?.price ?? 0,
+    locked: fromCents(item.held),
+    putUp: fromCents(item.margin),
+    value: fromCents(value),
+    pnl,
+    pnlPercent: percent(pnl, fromCents(item.margin)),
+    // Roughly where the shares are bought back for the player
+    closesAtPrice: Math.round(item.held / SHORT.callAt / item.quantity) / 100
+  };
+};
+
 // Cash, savings and what every holding would fetch now, less any debt, in dollars
 const totalValue = (user, prices) => fromCents(user.portfolio.reduce(
   (sum, item) => sum + sellValue(item, prices.get(item.symbol)),
-  user.cash + (user.savings || []).reduce((sum, s) => sum + s.cents, 0) - (user.loan?.cents || 0)
+  (user.shorts || []).reduce((sum, s) => sum + shortValue(s, prices.get(s.symbol)), 0) + user.cash + (user.savings || []).reduce((sum, s) => sum + s.cents, 0) - (user.loan?.cents || 0)
 ));
 
 // The value a player had when the period began. New players began with the starting cash.
@@ -43,7 +65,7 @@ const baselineFor = (snapshots, userId, fromKey) => {
 const recordSnapshots = async () => {
   const date = dayKey();
   const have = new Set((await Snapshot.find({ date }, 'userId').lean()).map((s) => String(s.userId)));
-  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio savings loan').lean()).filter((u) => !have.has(String(u._id)));
+  const users = (await User.find({ role: { $ne: 'bot' } }, 'cash portfolio savings loan shorts').lean()).filter((u) => !have.has(String(u._id)));
   if (!users.length) return 0;
 
   const prices = await loadPrices();
@@ -77,7 +99,7 @@ const computeStandings = async () => {
   }
   const weekKey = weekStartKey();
   const [users, prices, history] = await Promise.all([
-    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan resets createdAt lastResetAt lessonCents').lean(),
+    User.find({ role: { $ne: 'bot' } }, 'username cash portfolio savings loan shorts resets createdAt lastResetAt lessonCents').lean(),
     loadPrices(),
     Snapshot.find({ date: { $gte: weekKey } }).sort({ date: 1 }).lean()
   ]);
@@ -145,6 +167,6 @@ const rank = (standings, period) => {
 };
 
 module.exports = {
-  getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue, sellValue,
+  getStandings, rank, recordSnapshots, todaysBaseline, loadPrices, totalValue, sellValue, shortValue, describeShort,
   clearCache, dayKey, weekStartKey
 };

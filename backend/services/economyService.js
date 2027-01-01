@@ -103,17 +103,21 @@ const sum = async (model, pipeline) => (await model.aggregate(pipeline))[0] || {
 
 const findProblems = async () => {
   const problems = [];
-  const [players, accounts, held, stocks] = await Promise.all([
+  const [players, accounts, held, stocks, shorts] = await Promise.all([
     sum(User, [{ $group: { _id: null, cash: { $sum: '$cash' }, lowest: { $min: '$cash' } } }]),
     Account.find().lean(),
     User.aggregate([
       { $unwind: '$portfolio' },
       { $group: { _id: '$portfolio.symbol', shares: { $sum: '$portfolio.quantity' }, lowest: { $min: '$portfolio.quantity' } } }
     ]),
-    Stock.find({ ref: { $exists: true } }, 'symbol issued makerShares').lean()
+    Stock.find({ ref: { $exists: true } }, 'symbol issued makerShares').lean(),
+    User.aggregate([
+      { $unwind: '$shorts' },
+      { $group: { _id: '$shorts.symbol', shares: { $sum: '$shorts.quantity' }, cents: { $sum: '$shorts.held' } } }
+    ])
   ]);
 
-  const cash = accounts.reduce((total, a) => total + a.cents, players.cash || 0);
+  const cash = accounts.reduce((total, a) => total + a.cents, (players.cash || 0) + shorts.reduce((total, s) => total + s.cents, 0));
   if (cash !== 0) problems.push(`cash is off by ${cash} cents`);
   if (players.lowest < 0) problems.push('a player has negative cash');
   const maker = accounts.find((a) => a._id === 'maker');
@@ -124,15 +128,18 @@ const findProblems = async () => {
   if (accounts.find((a) => a._id === 'treasury')?.cents) problems.push('the share treasury holds cash');
 
   const holdings = new Map(held.map((h) => [h._id, h]));
+  const borrowed = new Map(shorts.map((s) => [s._id, s.shares]));
   for (const stock of stocks) {
     const players = holdings.get(stock.symbol);
     // Shares are kept to thousandths, so sums are compared to half of one
-    const off = roundShares((players?.shares || 0) + stock.makerShares - stock.issued);
+    const off = roundShares((players?.shares || 0) - (borrowed.get(stock.symbol) || 0) + stock.makerShares - stock.issued);
     if (off !== 0) problems.push(`shares of ${stock.symbol} are off by ${off}`);
     if (stock.makerShares < -0.0005 || players?.lowest < -0.0005) problems.push(`negative shares of ${stock.symbol}`);
     holdings.delete(stock.symbol);
+    borrowed.delete(stock.symbol);
   }
   for (const symbol of holdings.keys()) problems.push(`players hold ${symbol}, which is not listed`);
+  for (const symbol of borrowed.keys()) problems.push(`players are short of ${symbol}, which is not listed`);
   return problems;
 };
 
@@ -155,13 +162,14 @@ const summary = async () => {
     GrowthState.findById('state').lean(),
     sum(User, [{ $match: { role: 'bot' } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }])
   ]);
+  const locked = (await sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $unwind: '$shorts' }, { $group: { _id: null, cents: { $sum: '$shorts.held' } } }])).cents || 0;
   const account = (id) => accounts.find((a) => a._id === id) || { cents: 0, fees: 0 };
   return {
     totalSupply: fromCents(-account('supply').cents),
     growthPercent: growth?.ratePercent ?? GROWTH.startPercent,
     moneyInCirculation: fromCents(-account('supply').cents - account('bank').cents),
     heldByBank: fromCents(account('bank').cents),
-    heldByPlayers: fromCents(players.cash || 0),
+    heldByPlayers: fromCents((players.cash || 0) + locked),
     heldByCommercialBanks: fromCents(accounts.filter((a) => a._id.startsWith('lender:')).reduce((sum, a) => sum + a.cents, 0)),
     heldByMarketMaker: fromCents(account('maker').cents),
     feesCollected: fromCents(account('bank').fees),

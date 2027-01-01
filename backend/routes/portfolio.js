@@ -41,7 +41,7 @@ const describeHolding = (item, stock) => {
 router.get('/', auth, asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id).lean();
   const [prices, putIn] = await Promise.all([
-    valuation.loadPrices(user.portfolio.map((p) => p.symbol)),
+    valuation.loadPrices([...user.portfolio, ...(user.shorts || [])].map((p) => p.symbol)),
     // Money bought in the shop was put in, not earned
     recharge.putIn(user)
   ]);
@@ -59,6 +59,7 @@ router.get('/', auth, asyncHandler(async (req, res) => {
 
   res.json({
     portfolio,
+    shorts: (user.shorts || []).map((item) => valuation.describeShort(item, prices.get(item.symbol))),
     balance: fromCents(user.cash),
     savings: fromCents((user.savings || []).reduce((sum, s) => sum + s.cents, 0)),
     debt: fromCents(user.loan?.cents || 0),

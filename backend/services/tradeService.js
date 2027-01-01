@@ -21,6 +21,9 @@ const review = (user, stock, side, quantity, forced = false) => {
     throw new HttpError(409, `${stock.symbol} reached today's price limit, so trading in it stops until tomorrow`);
   }
   const holding = user.portfolio.find((p) => p.symbol === stock.symbol);
+  if (side === 'buy' && user.shorts?.some((s) => s.symbol === stock.symbol)) {
+    throw new HttpError(400, `You have sold ${stock.symbol} short. Buy it back from your short positions first.`);
+  }
   if (side === 'sell' && !(roundShares(holding?.quantity || 0) >= quantity)) throw new HttpError(400, 'Insufficient shares');
   // Shares pledged to a loan are sold only by the bank
   const pledged = !forced && user.loan?.symbol === stock.symbol ? user.loan.quantity : 0;
@@ -54,16 +57,10 @@ const review = (user, stock, side, quantity, forced = false) => {
   return terms;
 };
 
-// Moves the money and shares of one reviewed order. Changes the user document, which the
-// caller saves in the same database transaction; returns the transaction record.
-const fill = async ({ user, stock, side, quantity, terms, requestId, session }) => {
-  const { symbol, name } = stock;
-  const player = String(user._id);
+// Makes sure the market maker has what an order needs from it
+const supplyMaker = async (stock, side, quantity, terms, session) => {
+  const { symbol } = stock;
   const buying = side === 'buy';
-  const direction = buying ? 1 : -1;
-  const holding = user.portfolio.find((p) => p.symbol === symbol);
-  const record = { type: side, total: fromCents(terms.total), fee: fromCents(terms.fee) };
-
   const maker = await Account.findById('maker').session(session).lean();
   // Real prices have no supply limit, so the treasury issues any shares that are missing
   if (buying && stock.makerShares < quantity) {
@@ -83,6 +80,47 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
       postings: [{ account: 'bank', cents: -cents }, { account: 'maker', cents }]
     }, session);
   }
+};
+
+// The order moves the price
+const movePrice = async (stock, side, quantity, terms, session) => {
+  const direction = side === 'buy' ? 1 : -1;
+  const after = { ...stock, makerShares: roundShares(stock.makerShares - direction * quantity) };
+  const date = pricing.dayKey();
+  if (pricing.isLive()) {
+    // The real price stays put; the reference price absorbs the change in shares sold
+    await Stock.updateOne(
+      { _id: stock._id },
+      { ref: pricing.refFor(stock.price, stock.k, pricing.netSold(after)) },
+      { session }
+    );
+  } else {
+    const price = pricing.priceOf(terms.midAfter);
+    const dayOpen = pricing.openOf(stock, date);
+    const change = roundMoney(price - dayOpen);
+    await Stock.updateOne({ _id: stock._id }, {
+      price,
+      previousPrice: stock.price,
+      dayOpen,
+      dayDate: date,
+      change,
+      changePercent: roundMoney((change / dayOpen) * 100),
+      lastUpdated: new Date()
+    }, { session });
+  }
+};
+
+// Moves the money and shares of one reviewed order. Changes the user document, which the
+// caller saves in the same database transaction; returns the transaction record.
+const fill = async ({ user, stock, side, quantity, terms, requestId, session }) => {
+  const { symbol, name } = stock;
+  const player = String(user._id);
+  const buying = side === 'buy';
+  const direction = buying ? 1 : -1;
+  const holding = user.portfolio.find((p) => p.symbol === symbol);
+  const record = { type: side, total: fromCents(terms.total), fee: fromCents(terms.fee) };
+
+  await supplyMaker(stock, side, quantity, terms, session);
 
   user.cash -= direction * terms.total;
   if (buying) {
@@ -112,30 +150,7 @@ const fill = async ({ user, stock, side, quantity, terms, requestId, session }) 
   }, session);
   if (terms.fee) await Account.updateOne({ _id: 'bank' }, { $inc: { fees: terms.fee } }, { session });
 
-  // The order moves the price
-  const after = { ...stock, makerShares: roundShares(stock.makerShares - direction * quantity) };
-  const date = pricing.dayKey();
-  if (pricing.isLive()) {
-    // The real price stays put; the reference price absorbs the change in shares sold
-    await Stock.updateOne(
-      { _id: stock._id },
-      { ref: pricing.refFor(stock.price, stock.k, pricing.netSold(after)) },
-      { session }
-    );
-  } else {
-    const price = pricing.priceOf(terms.midAfter);
-    const dayOpen = pricing.openOf(stock, date);
-    const change = roundMoney(price - dayOpen);
-    await Stock.updateOne({ _id: stock._id }, {
-      price,
-      previousPrice: stock.price,
-      dayOpen,
-      dayDate: date,
-      change,
-      changePercent: roundMoney((change / dayOpen) * 100),
-      lastUpdated: new Date()
-    }, { session });
-  }
+  await movePrice(stock, side, quantity, terms, session);
 
   return new Transaction({
     ...record,
@@ -216,4 +231,4 @@ const executeTrade = (userId, order) => exclusive(async () => {
   return result;
 });
 
-module.exports = { executeTrade, review, fill, loadStock };
+module.exports = { executeTrade, review, fill, loadStock, supplyMaker, movePrice };

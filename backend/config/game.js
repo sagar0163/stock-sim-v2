@@ -53,6 +53,19 @@ const ECONOMY = {
 };
 
 
+// Short selling (see services/shortService.js)
+const SHORT = {
+  // Purchases and sales a player must have made before it opens up
+  unlockTrades: 5,
+  // The player's own money put up, as a share of what the sale fetched
+  margin: 0.5,
+  // Shares are bought back for the player once buying back costs more than held / callAt:
+  // a price rise of about a quarter
+  callAt: 1.2,
+  // Yearly charge for borrowing the shares, in percent of what buying them back would cost
+  feePercent: 8
+};
+
 // The money supply grows by a yearly rate that follows India's real GDP growth, in percent.
 // The starting value is a placeholder: an administrator replaces it with the latest published figure.
 const GROWTH = {
@@ -202,6 +215,7 @@ module.exports = {
   SCALE,
   GAME_YEAR_DAYS,
   DIVIDENDS,
+  SHORT,
   LESSON_PAY,
   LESSON_VAULT_KEEPS,
   STARTING_BALANCE,
