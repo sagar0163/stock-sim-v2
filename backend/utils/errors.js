@@ -25,14 +25,16 @@ const errorHandler = (error, req, res, next) => { // eslint-disable-line no-unus
   if (error.type === 'entity.too.large') {
     return res.status(413).json({ message: 'Request body is too large' });
   }
-  if (error.name === 'CastError' || error.name === 'ValidationError') {
+  // PostgreSQL error codes. 22: a value the database cannot take; 23514: it breaks a rule
+  const code = typeof error.code === 'string' ? error.code : '';
+  if (/^22[0-9A-Z]{3}$/.test(code) || code === '23514') {
     return res.status(400).json({ message: 'Invalid input' });
   }
-  if (error.code === 11000) {
+  if (code === '23505') {
     return res.status(409).json({ message: 'That already exists' });
   }
   // A transaction was rolled back because other changes to the account kept winning
-  if (error.name === 'VersionError' || error.hasErrorLabel?.('TransientTransactionError')) {
+  if (code === '40001' || code === '40P01') {
     return res.status(409).json({ message: 'System busy, please try again' });
   }
   console.error(`${req.method} ${req.originalUrl} failed:`, error);

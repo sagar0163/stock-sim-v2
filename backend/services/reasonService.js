@@ -7,8 +7,8 @@ const REASONS = ['news', 'results', 'trend', 'value', 'guess'];
 
 const review = async (userId) => {
   const rows = await Transaction.find(
-    { userId, type: { $in: ['buy', 'sell', 'writeoff'] } }, 'symbol type quantity realizedPnl reason'
-  ).sort({ timestamp: 1, _id: 1 }).lean();
+    "user_id = $1 AND type IN ('buy', 'sell', 'writeoff')", [userId], { order: '"timestamp", id' }
+  );
 
   const pots = new Map(); // symbol -> { reason: shares }
   const totals = new Map();

@@ -1,4 +1,5 @@
 const express = require('express');
+const db = require('../db');
 const router = express.Router();
 const results = require('../services/resultsService');
 const MarketEvent = require('../models/MarketEvent');
@@ -18,7 +19,8 @@ const validate = require('../utils/validate');
 const MIN_DURATION = 60 * 1000;
 const MAX_DURATION = 7 * 24 * 60 * 60 * 1000;
 
-const running = () => ({ active: true, endTime: { $gt: new Date() } });
+const latest = (where, params, limit) =>
+  MarketEvent.find(where, params, { order: 'start_time DESC, id DESC', tail: `LIMIT ${limit}` });
 
 // Where prices come from, so that the app can say so
 router.get('/status', (req, res) => {
@@ -50,12 +52,12 @@ router.get('/economy', asyncHandler(async (req, res) => {
 
 // Get active market events
 router.get('/events', asyncHandler(async (req, res) => {
-  res.json(await MarketEvent.find(running()).sort({ startTime: -1 }).limit(50).lean());
+  res.json(await latest('active AND end_time > $1', [new Date()], 50));
 }));
 
 // Latest news, including events that have ended
 router.get('/news', asyncHandler(async (req, res) => {
-  res.json(await MarketEvent.find({}).sort({ startTime: -1 }).limit(20).lean());
+  res.json(await latest('', [], 20));
 }));
 
 // How fast the money supply grows, and where that figure comes from
@@ -105,10 +107,7 @@ router.post('/events', auth, requireAdmin, asyncHandler(async (req, res) => {
 
 // End event (admin only)
 router.delete('/events/:id', auth, requireAdmin, asyncHandler(async (req, res) => {
-  const event = await MarketEvent.findByIdAndUpdate(
-    validate.objectId(req.params.id),
-    { active: false, endTime: new Date() }
-  );
+  const [event] = await MarketEvent.updateById(validate.objectId(req.params.id), { active: false, endTime: new Date() });
   if (!event) {
     throw new HttpError(404, 'Event not found');
   }
@@ -117,10 +116,9 @@ router.delete('/events/:id', auth, requireAdmin, asyncHandler(async (req, res) =
 
 // Get market stats
 router.get('/stats', asyncHandler(async (req, res) => {
-  const groups = await Stock.aggregate([
-    { $group: { _id: '$sector', count: { $sum: 1 }, total: { $sum: '$changePercent' } } },
-    { $sort: { _id: 1 } }
-  ]);
+  const groups = await db.rows(
+    'SELECT sector AS _id, count(*) AS count, sum(change_percent) AS total FROM stocks GROUP BY sector ORDER BY sector'
+  );
   const totalStocks = groups.reduce((sum, g) => sum + g.count, 0);
   const totalChange = groups.reduce((sum, g) => sum + g.total, 0);
 

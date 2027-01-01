@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { isId } = require('../db');
 const { HttpError } = require('./errors');
 const { MAX_ORDER_QUANTITY, MIN_ORDER_QUANTITY } = require('../config/game');
 const { isShareAmount } = require('./shares');
@@ -83,13 +83,11 @@ const date = (value, name) => {
 };
 
 const objectId = (value) => {
-  if (!mongoose.isValidObjectId(value)) fail('Invalid id');
-  return value;
+  if (!isId(value)) fail('Invalid id');
+  return value.toLowerCase();
 };
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 module.exports = {
   fail, text, optionalText, username, email, newPassword, symbol, quantity, amount,
-  integer, oneOf, date, objectId, escapeRegex
+  integer, oneOf, date, objectId
 };

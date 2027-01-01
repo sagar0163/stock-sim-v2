@@ -28,10 +28,9 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
-      # Trades use transactions, so the tests need a replica set
-      - name: Start MongoDB
+      - name: Start PostgreSQL
         working-directory: .
-        run: docker compose up -d --wait mongodb
+        run: docker compose up -d --wait postgres
         env:
           JWT_SECRET: unused-by-the-database
 

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const t = require('./helpers');
 const bots = require('../services/botService');
 const orders = require('../services/orderService');
-const DailyBar = require('../models/DailyBar');
+const { DailyBar } = t;
 const pricing = require('../services/pricing');
 const { executeTrade } = require('../services/tradeService');
 const { BOTS, ECONOMY } = require('../config/game');
@@ -95,11 +95,11 @@ describe('bots', () => {
     for (const o of await t.Order.find({ side: 'buy', status: 'open' }).lean()) await t.setPrice(o.symbol, o.price * 0.98);
     await orders.run();
     const stocks = await t.Stock.find().lean();
-    const held = await t.User.aggregate([
-      { $match: { role: 'bot' } }, { $unwind: '$portfolio' },
-      { $group: { _id: '$portfolio.symbol', shares: { $sum: '$portfolio.quantity' } } }
-    ]);
-    for (const { _id, shares } of held) {
+    const held = new Map();
+    for (const { portfolio } of await t.User.find({ role: 'bot' }).lean()) {
+      for (const { symbol, quantity } of portfolio) held.set(symbol, (held.get(symbol) || 0) + quantity);
+    }
+    for (const [_id, shares] of held) {
       const stock = stocks.find((s) => s.symbol === _id);
       const moved = Math.exp(stock.k * shares) - 1;
       assert.ok(stock.k * shares <= BOTS.count * BOTS.maxHolding * ECONOMY.impactPerDollar * 1.01);

@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const db = require('../db');
 const User = require('../models/User');
 const Stock = require('../models/Stock');
 const Transaction = require('../models/Transaction');
@@ -24,11 +24,11 @@ const nextResetAt = (user, now = Date.now()) => {
 
 // Sells everything to the market maker, returns the cash to the bank and issues the
 // starting money again
-const reset = (userId) => exclusive(() => mongoose.connection.transaction(async (session) => {
+const reset = (userId) => exclusive(() => db.transaction(async () => {
   economy.assertSound();
-  const user = await User.findById(userId).session(session);
-  const stocks = await Stock.find({ symbol: { $in: [...user.portfolio, ...user.shorts].map((p) => p.symbol) } }, '-priceHistory')
-    .session(session).lean();
+  const user = await User.findById(userId);
+  const stocks = await Stock.find('symbol = ANY($1)', [[...user.portfolio, ...user.shorts].map((p) => p.symbol)],
+    { fields: Stock.withoutHistory });
   if (valuation.totalValue(user, new Map(stocks.map((s) => [s.symbol, s]))) >= RESET_THRESHOLD) {
     throw new HttpError(403, `You can start again once your total value is below $${RESET_THRESHOLD.toLocaleString('en-US')}`);
   }
@@ -37,14 +37,15 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
     throw new HttpError(403, `You can start again once a week. Next: ${wait.toISOString().slice(0, 10)}`);
   }
 
-  await loans.close(user, session);
+  await loans.close(user);
 
-  for (const { symbol } of [...user.shorts]) await closeShort({ user, symbol, session });
+  // The records of these sales are not kept: a reset removes the history
+  for (const { symbol } of [...user.shorts]) await closeShort({ user, symbol });
 
   for (const { symbol, quantity } of [...user.portfolio]) {
-    const stock = await loadStock(symbol, session);
+    const stock = await loadStock(symbol);
     const terms = review(user, stock, 'sell', quantity);
-    await fill({ user, stock, side: 'sell', quantity, terms, session });
+    await fill({ user, stock, side: 'sell', quantity, terms });
   }
 
   const returned = user.cash;
@@ -53,18 +54,15 @@ const reset = (userId) => exclusive(() => mongoose.connection.transaction(async 
     kind: 'reset',
     userId: user._id,
     postings: [{ account: String(user._id), cents: -returned }, { account: 'bank', cents: returned }]
-  }, session);
-  await ledger.grant(user, toCents(STARTING_BALANCE), 'reset', session);
+  });
+  await ledger.grant(user, toCents(STARTING_BALANCE), 'reset');
   user.resets += 1;
   user.lessonCents = 0;
   user.lastResetAt = new Date();
-  await user.save({ session });
+  await User.save(user);
 
-  await Transaction.deleteMany({ userId: user._id }, { session });
-  await Snapshot.deleteMany({ userId: user._id }, { session });
-  await Benchmark.deleteMany({ userId: user._id }, { session });
-  await Order.deleteMany({ userId: user._id }, { session });
-  await Snapshot.create([{ userId: user._id, date: valuation.dayKey(), value: fromCents(user.cash) }], { session });
+  for (const model of [Transaction, Snapshot, Benchmark, Order]) await model.delete('user_id = $1', [user._id]);
+  await Snapshot.insert({ userId: user._id, date: valuation.dayKey(), value: fromCents(user.cash) });
 }));
 
 module.exports = { reset, nextResetAt };

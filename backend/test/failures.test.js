@@ -4,7 +4,7 @@ const t = require('./helpers');
 const banks = require('../services/bankService');
 const stories = require('../services/storyService');
 const simulator = require('../services/marketSimulator');
-const Bank = require('../models/Bank');
+const { Bank } = t;
 const { BANKING, STORIES } = require('../config/game');
 
 const later = (beats) => new Date(Date.now() + beats * STORIES.beatMs + 1000);

@@ -60,7 +60,7 @@ const pickOne = (list, random) => list[Math.floor(random() * list.length)];
 const start = (chosen, targets, random, about = {}) => {
   let left = random();
   const outcome = chosen.outcomes.find((o) => (left -= o.chance) < 0) || chosen.outcomes[0];
-  return Story.create({
+  return Story.insert({
     ...about,
     template: chosen.key,
     targets,
@@ -73,8 +73,8 @@ const start = (chosen, targets, random, about = {}) => {
 // A new story over sectors that have companies and no story of their own, or null
 const create = async (random = Math.random) => {
   const [listed, running, { rate }] = await Promise.all([
-    Stock.distinct('sector'),
-    Story.find({ done: false }, 'template targets').lean(),
+    Stock.sectors(),
+    Story.find('NOT done'),
     policy.current()
   ]);
   const busy = new Set(running.flatMap((s) => s.targets.map((t) => t.sector)).filter(Boolean));
@@ -94,7 +94,7 @@ const create = async (random = Math.random) => {
 
 // A story about one open bank, or null
 const createForBank = async (random = Math.random) => {
-  const open = await Bank.find({ failedAt: null }).sort({ _id: 1 }).lean();
+  const open = await Bank.find('failed_at IS NULL', [], { order: 'id' });
   if (!open.length) return null;
   const bank = pickOne(open, random);
   const chosen = template(`bank-${bank.style}`) || template('bank-balanced');
@@ -104,14 +104,12 @@ const createForBank = async (random = Math.random) => {
 // Publishes the next beat of every story that is due. `publish` moves prices and saves the news.
 // The step is claimed first, so a beat cannot be published twice.
 const advance = async (publish, now = new Date()) => {
-  const due = await Story.find({ done: false, nextAt: { $lte: now } }).lean();
+  const due = await Story.find('NOT done AND next_at <= $1', [now]);
   for (const story of due) {
     const step = story.step + 1;
-    const claimed = await Story.updateOne(
-      { _id: story._id, step: story.step },
-      { step, done: step >= BEATS.length, nextAt: new Date(now.getTime() + STORIES.beatMs) }
-    );
-    if (!claimed.modifiedCount) continue;
+    const claimed = await Story.update('id = $1 AND step = $2', [story._id, story.step],
+      { step, done: step >= BEATS.length, nextAt: new Date(now.getTime() + STORIES.beatMs) });
+    if (!claimed.length) continue;
     const [title, description] = wording(story, step);
     const moves = movesAt(story, step);
     // A rates story ends with the committee's decision
@@ -132,13 +130,13 @@ const advance = async (publish, now = new Date()) => {
 // Called once for every tick of the market
 const maybeRun = async (publish, random = Math.random) => {
   if (pricing.isLive() || process.env.STORIES === 'false') return;
-  const running = await Story.countDocuments({ done: false, bank: null });
+  const running = await Story.count('NOT done AND bank IS NULL');
   if (running < STORIES.atOnce) {
     // Spread the starts out, so that the endings do not all land together
-    const recent = await Story.exists({ bank: null, createdAt: { $gt: new Date(Date.now() - STORIES.beatMs / 2) } });
+    const recent = await Story.exists('bank IS NULL AND created_at > $1', [new Date(Date.now() - STORIES.beatMs / 2)]);
     if (!recent) await create(random);
   }
-  const banked = await Story.exists({ bank: { $ne: null }, createdAt: { $gt: new Date(Date.now() - STORIES.beatMs * STORIES.bankEvery) } });
+  const banked = await Story.exists('bank IS NOT NULL AND created_at > $1', [new Date(Date.now() - STORIES.beatMs * STORIES.bankEvery)]);
   if (!banked) await createForBank(random);
   await advance(publish);
 };

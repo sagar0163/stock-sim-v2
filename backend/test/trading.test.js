@@ -1,6 +1,5 @@
 const { describe, it, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
 const t = require('./helpers');
 
 describe('trading', () => {
@@ -144,13 +143,12 @@ describe('trading', () => {
       stock: await t.Stock.findOne({ symbol: 'AAPL' }).lean(),
       entries: await t.LedgerEntry.countDocuments()
     };
-    const db = mongoose.connection.db;
-    await db.command({ collMod: 'transactions', validator: { neverMatches: true }, validationAction: 'error' });
+    await t.breakHistory(true);
     try {
       assert.notEqual((await t.order(player, 'buy', 'AAPL', 5)).status, 200);
       assert.notEqual((await t.order(player, 'sell', 'AAPL', 1)).status, 200);
     } finally {
-      await db.command({ collMod: 'transactions', validator: {} });
+      await t.breakHistory(false);
     }
     const user = await account();
     assert.equal(user.cash, before.user.cash);

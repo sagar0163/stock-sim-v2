@@ -1,10 +1,8 @@
 // The recharge shop: real money in, game dollars out of the bank's vault. Nothing is created.
-const mongoose = require('mongoose');
+const db = require('../db');
 const Account = require('../models/Account');
 const Recharge = require('../models/Recharge');
 const User = require('../models/User');
-const Snapshot = require('../models/Snapshot');
-const Benchmark = require('../models/Benchmark');
 const ledger = require('./ledger');
 const economy = require('./economyService');
 const provider = require('./paymentProvider');
@@ -13,7 +11,14 @@ const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { toCents, fromCents } = require('../utils/money');
 
-const vaultCents = async (session) => (await Account.findById('bank').session(session || null).lean())?.cents || 0;
+const vaultCents = async () => (await Account.get('bank'))?.cents || 0;
+
+// Money put in (or taken back) moves where the player's tables and comparison started from,
+// so that it is never shown as a gain or a loss
+const addPutIn = async (userId, cents) => {
+  await db.query('UPDATE snapshots SET value = value + $2 WHERE user_id = $1', [userId, cents]);
+  await db.query('UPDATE benchmarks SET value = value + $2 WHERE user_id = $1', [userId, cents]);
+};
 
 // The price is set by the vault alone, like a market with one seller: the fewer game dollars
 // left in it, the dearer each one. A game dollar costs baseRate x (reference vault / vault).
@@ -69,21 +74,20 @@ const status = async () => {
 const create = (userId, amount) => exclusive(async () => {
   economy.assertSound();
   const terms = await quote(amount);
-  await Recharge.updateMany({ status: 'pending', expiresAt: { $lte: new Date() } }, { $set: { status: 'expired' } });
+  await Recharge.update("status = 'pending' AND expires_at <= $1", [new Date()], { status: 'expired' });
   // A player has one open purchase at a time
-  await Recharge.updateMany({ userId, status: 'pending' }, { $set: { status: 'expired' } });
+  await Recharge.update("user_id = $1 AND status = 'pending'", [userId], { status: 'expired' });
   const payment = await provider.createPayment({ amountCents: terms.realCents, currency: RECHARGE.currency });
-  const recharge = await Recharge.create({
+  return Recharge.insert({
     userId, gameCents: terms.gameCents, realCents: terms.realCents, currency: RECHARGE.currency,
     factor: terms.realCents / (terms.gameCents * RECHARGE.baseRate),
     paymentId: payment.id, expiresAt: new Date(Date.now() + RECHARGE.pendingMs)
   });
-  return recharge.toObject();
 });
 
 // The provider says what happened to a payment. Safe to receive more than once.
-const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.transaction(async (session) => {
-  const recharge = await Recharge.findOne({ paymentId }).session(session);
+const settle = (paymentId, outcome) => exclusive(() => db.transaction(async () => {
+  const recharge = await Recharge.findOne('payment_id = $1', [paymentId]);
   if (!recharge) throw new HttpError(404, 'Payment not found');
 
   if (outcome === 'failed') {
@@ -91,16 +95,15 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
   } else if (outcome === 'succeeded') {
     // A payment that arrives after the wait is still honoured: the player has paid
     if (recharge.status === 'pending' || recharge.status === 'expired') {
-      const vault = await vaultCents(session);
+      const vault = await vaultCents();
       if (recharge.gameCents >= vault) {
         // The bank can no longer fund it, so the real money has to be given back
         recharge.status = 'refund_due';
       } else {
-        const user = await User.findById(recharge.userId).session(session);
-        await ledger.grant(user, recharge.gameCents, 'recharge', session);
-        await user.save({ session });
-        await Snapshot.updateMany({ userId: user._id }, { $inc: { value: fromCents(recharge.gameCents) } }, { session });
-        await Benchmark.updateOne({ userId: user._id }, { $inc: { value: fromCents(recharge.gameCents) } }, { session });
+        const user = await User.findById(recharge.userId);
+        await ledger.grant(user, recharge.gameCents, 'recharge');
+        await User.save(user);
+        await addPutIn(user._id, recharge.gameCents);
         recharge.status = 'paid';
         recharge.paidAt = new Date();
       }
@@ -111,12 +114,11 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
       recharge.refundedAt = new Date();
     } else if (recharge.status === 'paid') {
       // Take back what the player still holds as cash. Anything already spent stays with them.
-      const user = await User.findById(recharge.userId).session(session);
+      const user = await User.findById(recharge.userId);
       const taken = Math.min(user.cash, recharge.gameCents);
-      await ledger.grant(user, -taken, 'recharge', session);
-      await user.save({ session });
-      await Snapshot.updateMany({ userId: user._id }, { $inc: { value: -fromCents(taken) } }, { session });
-      await Benchmark.updateOne({ userId: user._id }, { $inc: { value: -fromCents(taken) } }, { session });
+      await ledger.grant(user, -taken, 'recharge');
+      await User.save(user);
+      await addPutIn(user._id, -taken);
       recharge.status = 'refunded';
       recharge.refundedAt = new Date();
       recharge.clawedCents = taken;
@@ -125,21 +127,19 @@ const settle = (paymentId, outcome) => exclusive(() => mongoose.connection.trans
   } else {
     throw new HttpError(400, 'Unknown payment outcome');
   }
-  await recharge.save({ session });
-  return recharge.toObject();
+  return Recharge.save(recharge);
 }));
 
-const mine = (userId) => Recharge.find({ userId }).sort({ createdAt: -1 }).limit(20).lean();
+const mine = (userId) => Recharge.find('user_id = $1', [userId], { order: 'created_at DESC', tail: 'LIMIT 20' });
 
 // What each player has put in since they last started, in cents: purchases add, and refunds
 // that took cash back subtract. Returns a map from player id.
 const deposits = async (users) => {
   const since = new Map(users.map((u) => [String(u._id), u.lastResetAt || 0]));
+  // Only these players' purchases: with an index this does not read everyone's
   const rows = await Recharge.find(
-    // Only these players' purchases: with an index this does not read everyone's
-    { userId: { $in: users.map((u) => u._id) }, status: { $in: ['paid', 'refunded'] }, paidAt: { $exists: true } },
-    'userId gameCents paidAt clawedCents'
-  ).lean();
+    "user_id = ANY($1) AND status IN ('paid', 'refunded') AND paid_at IS NOT NULL", [users.map((u) => u._id)]
+  );
   const totals = new Map();
   for (const r of rows) {
     const id = String(r.userId);
@@ -155,4 +155,4 @@ const deposits = async (users) => {
 // The money one player has put in since they last started: the starting money and any bought
 const putIn = async (user) => STARTING_BALANCE + fromCents((await deposits([user])).get(String(user._id)) || 0);
 
-module.exports = { quote, status, create, settle, mine, deposits, putIn, validAmount };
+module.exports = { quote, status, create, settle, mine, deposits, putIn, validAmount, addPutIn };

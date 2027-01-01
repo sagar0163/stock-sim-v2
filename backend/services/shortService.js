@@ -4,15 +4,14 @@
 // The sale's proceeds and half as much again of the player's own money stay locked until then.
 // If the price rises too far the shares are bought back for the player. A rise can cost more
 // than was put up: the rest is taken from cash, and what cash cannot cover the bank bears.
-const mongoose = require('mongoose');
+const db = require('../db');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
-const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
 const ledger = require('./ledger');
 const pricing = require('./pricing');
 const economy = require('./economyService');
-const { loadStock, supplyMaker, movePrice } = require('./tradeService');
+const { loadStock, supplyMaker, movePrice, addFees, tradesMade, findRequest } = require('./tradeService');
 const { SHORT, BANKING, ECONOMY, GAME_YEAR_DAYS } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
@@ -20,9 +19,6 @@ const { roundMoney, toCents, fromCents } = require('../utils/money');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dollars = (cents) => `$${fromCents(cents).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-
-const tradesMade = (userId, session) =>
-  Transaction.countDocuments({ userId, type: { $in: ['buy', 'sell'] } }).session(session || null);
 
 // Refuses an order that cannot go through at today's prices
 const checkPrice = (stock, side, terms) => {
@@ -39,7 +35,7 @@ const checkPrice = (stock, side, terms) => {
 };
 
 // The shares and money of one side of a short, as the ledger records them
-const post = (user, stock, side, quantity, terms, requestId, session) => {
+const post = (user, stock, side, quantity, terms, requestId) => {
   const direction = side === 'buy' ? 1 : -1;
   return ledger.post({
     kind: 'trade',
@@ -50,10 +46,10 @@ const post = (user, stock, side, quantity, terms, requestId, session) => {
       { account: 'maker', cents: direction * terms.gross, symbol: stock.symbol, shares: -direction * quantity },
       { account: 'bank', cents: terms.fee }
     ]
-  }, session);
+  });
 };
 
-const record = (user, stock, type, quantity, terms, extra) => new Transaction({
+const record = (user, stock, type, quantity, terms, extra) => ({
   userId: user._id,
   symbol: stock.symbol,
   name: stock.name,
@@ -66,9 +62,9 @@ const record = (user, stock, type, quantity, terms, extra) => new Transaction({
   ...extra
 });
 
-// Sells borrowed shares. Changes the user document; the caller saves it.
-const openShort = async ({ user, symbol, quantity, requestId, session }) => {
-  const made = await tradesMade(user._id, session);
+// Sells borrowed shares. Changes the user object; the caller saves it.
+const openShort = async ({ user, symbol, quantity, requestId }) => {
+  const made = await tradesMade(user._id);
   if (made < SHORT.unlockTrades) {
     throw new HttpError(403, `Short selling opens after ${SHORT.unlockTrades} trades. You have made ${made}.`);
   }
@@ -78,7 +74,7 @@ const openShort = async ({ user, symbol, quantity, requestId, session }) => {
   if (user.loan?.bank && !user.portfolio.some((p) => p.symbol === user.loan.symbol)) {
     throw new HttpError(400, 'Repay your loan first: the shares behind it are gone');
   }
-  const stock = await loadStock(symbol, session);
+  const stock = await loadStock(symbol);
   // A company in trouble falls every day, so selling it short would be a sure gain
   if (stock.status === 'distressed') throw new HttpError(400, `${symbol} is in trouble, and its shares cannot be borrowed`);
 
@@ -88,10 +84,9 @@ const openShort = async ({ user, symbol, quantity, requestId, session }) => {
   if (user.cash < margin) throw new HttpError(400, `You need ${dollars(margin)} in cash to put up for this`);
 
   // The same ceiling as on loans: too little to move a price by more than a round trip costs
-  const others = (await User.aggregate([
-    { $unwind: '$shorts' }, { $match: { 'shorts.symbol': symbol } },
-    { $group: { _id: null, cents: { $sum: { $subtract: ['$shorts.held', '$shorts.margin'] } } } }
-  ]).session(session))[0]?.cents || 0;
+  const [{ cents: others }] = await db.rows(
+    'SELECT coalesce(sum(held - margin), 0) AS cents FROM shorts WHERE symbol = $1', [symbol]
+  );
   const mine = user.shorts.find((s) => s.symbol === symbol);
   if ((mine ? mine.held - mine.margin : 0) + terms.total > toCents(ECONOMY.positionLimit)) {
     throw new HttpError(400, `You can short at most ${dollars(toCents(ECONOMY.positionLimit))} of one company`);
@@ -100,7 +95,7 @@ const openShort = async ({ user, symbol, quantity, requestId, session }) => {
     throw new HttpError(400, `No more ${symbol} shares can be borrowed for now`);
   }
 
-  await supplyMaker(stock, 'sell', quantity, terms, session);
+  await supplyMaker(stock, 'sell', quantity, terms);
   user.cash -= margin;
   if (mine) {
     mine.quantity = Math.round((mine.quantity + quantity) * 1000) / 1000;
@@ -109,29 +104,29 @@ const openShort = async ({ user, symbol, quantity, requestId, session }) => {
   } else {
     user.shorts.push({ symbol, name: stock.name, quantity, margin, held: margin + terms.total, day: pricing.dayKey() });
   }
-  await post(user, stock, 'sell', quantity, terms, requestId, session);
-  if (terms.fee) await Account.updateOne({ _id: 'bank' }, { $inc: { fees: terms.fee } }, { session });
-  await movePrice(stock, 'sell', quantity, terms, session);
+  await post(user, stock, 'sell', quantity, terms, requestId);
+  if (terms.fee) await addFees(terms.fee);
+  await movePrice(stock, 'sell', quantity, terms);
   return record(user, stock, 'short', quantity, terms, { requestId });
 };
 
-// Buys back the whole of one short. Changes the user document; the caller saves it.
-const closeShort = async ({ user, symbol, requestId, session }) => {
+// Buys back the whole of one short. Changes the user object; the caller saves it.
+const closeShort = async ({ user, symbol, requestId }) => {
   const short = user.shorts.find((s) => s.symbol === symbol);
   if (!short) throw new HttpError(400, `You are not short of ${symbol}`);
-  const stock = await loadStock(symbol, session);
+  const stock = await loadStock(symbol);
   const { quantity, margin, held } = short;
   const terms = pricing.quote(stock, 'buy', quantity);
   checkPrice(stock, 'buy', terms);
 
-  await supplyMaker(stock, 'buy', quantity, terms, session);
-  await post(user, stock, 'buy', quantity, terms, requestId, session);
-  if (terms.fee) await Account.updateOne({ _id: 'bank' }, { $inc: { fees: terms.fee } }, { session });
+  await supplyMaker(stock, 'buy', quantity, terms);
+  await post(user, stock, 'buy', quantity, terms, requestId);
+  if (terms.fee) await addFees(terms.fee);
   user.cash += held - terms.total;
   user.shorts = user.shorts.filter((s) => s.symbol !== symbol);
   // The loss was more than the locked money and the cash together
-  if (user.cash < 0) await ledger.grant(user, -user.cash, 'loss', session);
-  await movePrice(stock, 'buy', quantity, terms, session);
+  if (user.cash < 0) await ledger.grant(user, -user.cash, 'loss');
+  await movePrice(stock, 'buy', quantity, terms);
   return record(user, stock, 'cover', quantity, terms, { requestId, realizedPnl: fromCents(held - margin - terms.total) });
 };
 
@@ -140,9 +135,9 @@ const run = (userId, order, work) => exclusive(async () => {
   const { symbol, requestId } = order;
   if (pricing.isLive()) throw new HttpError(503, 'Short selling is only available in the simulated market');
   let result;
-  await mongoose.connection.transaction(async (session) => {
+  await db.transaction(async () => {
     if (requestId) {
-      const earlier = await Transaction.findOne({ userId, requestId }).session(session);
+      const earlier = await findRequest(userId, requestId);
       if (earlier) {
         if (earlier.symbol !== symbol || earlier.type !== order.type) {
           throw new HttpError(409, 'This request id was already used for a different order');
@@ -152,11 +147,11 @@ const run = (userId, order, work) => exclusive(async () => {
       }
     }
     economy.assertSound();
-    const user = await User.findById(userId).session(session);
+    const user = await User.findById(userId);
     if (!user) throw new HttpError(404, 'User not found');
-    const transaction = await work({ user, symbol, quantity: order.quantity, requestId, session });
-    await user.save({ session });
-    await transaction.save({ session });
+    const done = await work({ user, symbol, quantity: order.quantity, requestId });
+    await User.save(user);
+    const transaction = await Transaction.insert(done);
     result = { transaction, balance: fromCents(user.cash), replayed: false };
   });
   return result;
@@ -166,13 +161,13 @@ const open = (userId, { symbol, quantity, requestId }) => run(userId, { symbol, 
 const cover = (userId, { symbol, requestId }) => run(userId, { symbol, requestId, type: 'cover' }, closeShort);
 
 // The charge for the days since it was last taken, out of the locked money
-const accrue = (userId, today = pricing.dayKey()) => exclusive(() => mongoose.connection.transaction(async (session) => {
+const accrue = (userId, today = pricing.dayKey()) => exclusive(() => db.transaction(async () => {
   economy.assertSound();
-  const user = await User.findById(userId).session(session);
+  const user = await User.findById(userId);
   for (const short of user.shorts) {
     const days = Math.round((Date.parse(today) - Date.parse(short.day)) / DAY_MS);
     if (days <= 0) continue;
-    const stock = await Stock.findOne({ symbol: short.symbol }, 'price').session(session).lean();
+    const stock = await Stock.findOne('symbol = $1', [short.symbol], { fields: ['price'] });
     const due = (toCents(stock.price * short.quantity) * SHORT.feePercent * days) / (100 * GAME_YEAR_DAYS) + short.carry;
     const cents = Math.floor(due);
     short.held -= cents;
@@ -182,17 +177,18 @@ const accrue = (userId, today = pricing.dayKey()) => exclusive(() => mongoose.co
       kind: 'interest',
       userId: user._id,
       postings: [{ account: String(user._id), cents: -cents }, { account: 'bank', cents }]
-    }, session);
+    });
   }
-  await user.save({ session });
+  await User.save(user);
 }));
 
 // Called for every tick of the market
 const maybeRun = async (today = pricing.dayKey()) => {
   if (pricing.isLive()) return;
-  const users = await User.find({ 'shorts.0': { $exists: true } }, 'shorts').lean();
+  const users = await User.find('id IN (SELECT user_id FROM shorts)');
   if (!users.length) return;
-  const stocks = await Stock.find({ symbol: { $in: users.flatMap((u) => u.shorts.map((s) => s.symbol)) } }, '-priceHistory').lean();
+  const stocks = await Stock.find('symbol = ANY($1)', [users.flatMap((u) => u.shorts.map((s) => s.symbol))],
+    { fields: Stock.withoutHistory });
   const bySymbol = new Map(stocks.map((s) => [s.symbol, s]));
 
   for (const user of users) {

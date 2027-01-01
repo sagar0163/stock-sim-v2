@@ -52,7 +52,7 @@ router.post('/webhook', asyncHandler(async (req, res) => {
 // Pretend to pay, for trying the shop out. Not available in production.
 router.post('/:id/test-pay', auth, asyncHandler(async (req, res) => {
   if (!provider.canSimulate()) throw new HttpError(404, 'Not found');
-  const order = await Recharge.findOne({ _id: validate.objectId(req.params.id), userId: req.user.id }).lean();
+  const order = await Recharge.findOne('id = $1 AND user_id = $2', [validate.objectId(req.params.id), req.user.id]);
   if (!order) throw new HttpError(404, 'Purchase not found');
   res.json(shown(await recharge.settle(order.paymentId, 'succeeded')));
 }));

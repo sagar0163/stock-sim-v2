@@ -17,9 +17,10 @@ const dollarPrice = (value) => {
 // Waiting orders, and the latest ones that have finished
 router.get('/', auth, asyncHandler(async (req, res) => {
   const userId = req.user.id;
+  const fields = [...Order.columns.keys()].filter((f) => f !== 'userId');
   const [open, closed] = await Promise.all([
-    Order.find({ userId, status: 'open' }, '-userId -__v').sort({ createdAt: -1 }).lean(),
-    Order.find({ userId, status: { $ne: 'open' } }, '-userId -__v').sort({ closedAt: -1 }).limit(10).lean()
+    Order.find("user_id = $1 AND status = 'open'", [userId], { fields, order: 'created_at DESC, id DESC' }),
+    Order.find("user_id = $1 AND status <> 'open'", [userId], { fields, order: 'closed_at DESC NULLS LAST, id DESC', tail: 'LIMIT 10' })
   ]);
   res.json({ open, closed });
 }));

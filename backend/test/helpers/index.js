@@ -1,4 +1,4 @@
-// Runs the real app over HTTP against a MongoDB replica set
+// Runs the real app over HTTP against a PostgreSQL server
 process.env.GAME_SCALE = process.env.GAME_SCALE || '1';
 process.env.JWT_SECRET = 'test-only-secret';
 process.env.AUTH_RATE_LIMIT = '1000';
@@ -18,34 +18,46 @@ delete process.env.FINNHUB_API_KEY;
 delete process.env.CORS_ORIGINS;
 
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { Client } = require('pg');
+const db = require('../../db');
 const createApp = require('../../app');
-const Stock = require('../../models/Stock');
-const User = require('../../models/User');
-const Transaction = require('../../models/Transaction');
-const Snapshot = require('../../models/Snapshot');
-const MarketEvent = require('../../models/MarketEvent');
-const Account = require('../../models/Account');
-const LedgerEntry = require('../../models/LedgerEntry');
-const Benchmark = require('../../models/Benchmark');
-const DailyBar = require('../../models/DailyBar');
-const Order = require('../../models/Order');
-const Delisting = require('../../models/Delisting');
-const LifecycleState = require('../../models/LifecycleState');
-const MarketIndex = require('../../models/MarketIndex');
-const Recharge = require('../../models/Recharge');
-const Story = require('../../models/Story');
-const CentralBank = require('../../models/CentralBank');
-const Bank = require('../../models/Bank');
+const models = require('./models');
 const valuation = require('../../services/valuationService');
 const economy = require('../../services/economyService');
 const ledger = require('../../services/ledger');
+const Players = require('../../models/User');
 const pricing = require('../../services/pricing');
 
-const MODELS = [User, Transaction, Snapshot, MarketEvent, Stock, Account, LedgerEntry, Benchmark, DailyBar, MarketIndex, Order, Delisting, LifecycleState, Recharge, Story, CentralBank, Bank];
+const { Stock, User } = models;
+
+// Emptied between tests
+const TABLES = ['users', 'holdings', 'savings', 'shorts', 'loans', 'transactions', 'snapshots', 'market_events', 'stocks',
+  'accounts', 'ledger_entries', 'benchmarks', 'daily_bars', 'market_index', 'orders', 'delistings', 'lifecycle_state',
+  'recharges', 'stories', 'central_bank', 'banks'];
 
 // Every test file uses its own database, which is deleted afterwards
-const BASE_URI = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?directConnection=true';
+const BASE_URL = process.env.TEST_DATABASE_URL || db.DEFAULT_URL;
+let database;
+
+// Creating and dropping a database is done from the one named in the address
+const admin = async (...statements) => {
+  const client = new Client({ connectionString: BASE_URL });
+  await client.connect();
+  try {
+    for (const statement of statements) await client.query(statement);
+  } finally {
+    await client.end();
+  }
+};
+
+// With `true`, nothing can be added to players' history, as if the disk had failed
+const breakHistory = async (on) => {
+  await db.query('DROP TRIGGER IF EXISTS refuse_history ON transactions');
+  if (!on) return;
+  await db.query(`CREATE OR REPLACE FUNCTION refuse_history() RETURNS trigger LANGUAGE plpgsql AS
+    $$ BEGIN RAISE EXCEPTION 'history refused by a test'; END $$`);
+  await db.query('CREATE TRIGGER refuse_history BEFORE INSERT ON transactions FOR EACH ROW EXECUTE FUNCTION refuse_history()');
+};
 
 const STOCKS = [
   ['AAPL', 'Apple Inc.', 100, 'Technology'],
@@ -61,7 +73,7 @@ let base;
 let counter = 0;
 
 const resetData = async () => {
-  await Promise.all(MODELS.map((model) => model.deleteMany({})));
+  await db.query(`TRUNCATE ${TABLES.join(', ')} CASCADE`);
   const today = new Date().toISOString().slice(0, 10);
   await Stock.insertMany(STOCKS.map(([symbol, name, price, sector]) => ({
     symbol, name, price, sector, previousPrice: price, dayOpen: price, dayDate: today,
@@ -73,11 +85,11 @@ const resetData = async () => {
 };
 
 const start = async (name) => {
-  const uri = new URL(BASE_URI);
-  uri.pathname = `/stocksim_test_${name}`;
-  await mongoose.connect(uri.toString(), { serverSelectionTimeoutMS: 5000 });
-  await mongoose.connection.dropDatabase();
-  await Promise.all(MODELS.map((model) => model.init()));
+  database = `stocksim_test_${name.toLowerCase()}`;
+  await admin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`, `CREATE DATABASE ${database}`);
+  const url = new URL(BASE_URL);
+  url.pathname = `/${database}`;
+  await db.connect(url.toString());
   await resetData();
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
@@ -86,8 +98,8 @@ const start = async (name) => {
 const stop = async () => {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  await mongoose.connection.dropDatabase();
-  await mongoose.disconnect();
+  await db.disconnect();
+  await admin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
 };
 
 const request = async (path, { method = 'GET', body, token, headers, raw } = {}) => {
@@ -131,10 +143,10 @@ const setPrice = async (symbol, price, { dayOpen = price } = {}) => {
 
 // Gives or takes cash through the ledger, so that the accounts still balance
 const setCash = async (userId, dollars) => {
-  await mongoose.connection.transaction(async (session) => {
-    const user = await User.findById(userId).session(session);
-    await ledger.grant(user, Math.round(dollars * 100) - user.cash, 'grant', session);
-    await user.save({ session });
+  await db.transaction(async () => {
+    const user = await Players.findById(userId);
+    await ledger.grant(user, Math.round(dollars * 100) - user.cash, 'grant');
+    await Players.save(user);
   });
   valuation.clearCache();
 };
@@ -144,6 +156,6 @@ const cashOf = async (userId) => (await User.findById(userId).lean()).cash / 100
 const assertBalanced = async () => assert.deepEqual(await economy.check(), []);
 
 module.exports = {
-  start, stop, resetData, request, register, order, setPrice, setCash, cashOf, assertBalanced,
-  Stock, User, Transaction, Snapshot, MarketEvent, Account, LedgerEntry, Order, Delisting, LifecycleState, Recharge, valuation, economy
+  start, stop, resetData, request, register, order, setPrice, setCash, cashOf, assertBalanced, breakHistory,
+  ...models, valuation, economy
 };

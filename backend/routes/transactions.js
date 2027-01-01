@@ -1,5 +1,5 @@
 const express = require('express');
-const mongoose = require('mongoose');
+const db = require('../db');
 const router = express.Router();
 const Transaction = require('../models/Transaction');
 const { auth } = require('../middleware/auth');
@@ -17,19 +17,24 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   const from = validate.date(req.query.from, 'from');
   const to = validate.date(req.query.to, 'to');
 
-  const query = { userId: req.user.id };
-  if (type) query.type = type;
-  if (symbol) query.symbol = symbol;
-  if (from || to) {
-    query.timestamp = {};
-    if (from) query.timestamp.$gte = from;
-    // A plain date such as 2026-01-31 includes the whole of that day
-    if (to) query.timestamp.$lt = new Date(to.getTime() + (req.query.to.length === 10 ? 86400000 : 1));
-  }
+  const where = [];
+  const params = [];
+  const only = (condition, value) => {
+    params.push(value);
+    where.push(`${condition} $${params.length}`);
+  };
+  only('user_id =', req.user.id);
+  if (type) only('type =', type);
+  if (symbol) only('symbol =', symbol);
+  if (from) only('"timestamp" >=', from);
+  // A plain date such as 2026-01-31 includes the whole of that day
+  if (to) only('"timestamp" <', new Date(to.getTime() + (req.query.to.length === 10 ? 86400000 : 1)));
+  const filter = where.join(' AND ');
 
+  const fields = [...Transaction.columns.keys()].filter((f) => f !== 'requestId');
   const [transactions, total] = await Promise.all([
-    Transaction.find(query, '-requestId').sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    Transaction.countDocuments(query)
+    Transaction.find(filter, params, { fields, order: '"timestamp" DESC, id DESC', tail: `LIMIT ${limit} OFFSET ${(page - 1) * limit}` }),
+    Transaction.count(filter, params)
   ]);
 
   res.json({ transactions, total, totalPages: Math.ceil(total / limit), currentPage: page });
@@ -42,11 +47,12 @@ router.get('/reasons', auth, asyncHandler(async (req, res) => {
 
 // Get transaction summary
 router.get('/summary', auth, asyncHandler(async (req, res) => {
-  const groups = await Transaction.aggregate([
-    { $match: { userId: new mongoose.Types.ObjectId(req.user.id) } },
-    { $group: { _id: '$type', count: { $sum: 1 }, total: { $sum: '$total' }, realized: { $sum: '$realizedPnl' }, fees: { $sum: '$fee' } } }
-  ]);
-  const find = (type) => groups.find((g) => g._id === type) || { count: 0, total: 0, realized: 0, fees: 0 };
+  // Added up in cents, so exact
+  const groups = (await db.rows(
+    `SELECT type, count(*) AS count, sum(total) AS total, coalesce(sum(realized_pnl), 0) AS realized, sum(fee) AS fees
+     FROM transactions WHERE user_id = $1 GROUP BY type`, [req.user.id]
+  )).map((g) => ({ ...g, total: g.total / 100, realized: g.realized / 100, fees: g.fees / 100 }));
+  const find = (type) => groups.find((g) => g.type === type) || { count: 0, total: 0, realized: 0, fees: 0 };
   const buys = find('buy');
   const sells = find('sell');
   const writeoffs = find('writeoff');

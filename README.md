@@ -24,7 +24,7 @@ Virtual stock trading game with real-time market simulation. No real money is in
 
 ## Tech Stack
 
-- **Backend**: Node.js, Express, MongoDB (Mongoose), Socket.io
+- **Backend**: Node.js, Express, PostgreSQL (plain SQL with `pg`), Socket.io
 - **Frontend**: Vue.js 3 and plain CSS, served by the backend with no build step
 
 ## Quick Start
@@ -32,15 +32,11 @@ Virtual stock trading game with real-time market simulation. No real money is in
 ### Prerequisites
 
 - Node.js 26+
-- MongoDB 6+ running as a replica set (local or Atlas)
+- PostgreSQL (tested with 19)
 
-### MongoDB replica set
+### PostgreSQL
 
-Buying and selling use MongoDB transactions, so the server does not start against a standalone MongoDB. Pick one:
-
-- **Docker:** `docker compose up -d mongodb` starts a single-node replica set.
-- **Local `mongod`:** start it with `--replSet rs0` (or set `replication.replSetName: rs0` in `mongod.conf` and restart), then run `mongosh --eval "rs.initiate()"` once. Existing data is kept.
-- **Atlas:** clusters are already replica sets.
+`docker compose up -d postgres` starts one, reachable from this computer only, with user, database and password `stocksim` (set `POSTGRES_PASSWORD` before the first start to choose another). To use your own server, create an empty database and put its address in `DATABASE_URL`. The server creates its tables and indexes when it starts; the schema is `backend/db/schema.sql`.
 
 ### Installation
 
@@ -53,7 +49,7 @@ cd stock-sim-v2
 cd backend
 npm install
 cp .env.example .env
-# Edit .env: set your MongoDB URI and JWT_SECRET (openssl rand -hex 32)
+# Edit .env: set DATABASE_URL and JWT_SECRET (openssl rand -hex 32)
 
 # Load stocks (20 defaults) and open the market. Only for a new database.
 # For the S&P 500 instead, run `npm run fetch-sp500` first.
@@ -84,38 +80,9 @@ cd backend
 npm run admin -- promote you@example.com
 ```
 
-### Upgrading MongoDB
+## Upgrading from a MongoDB version
 
-Docker Compose now runs MongoDB 8. It cannot open data written by MongoDB 6 directly. To keep an existing game, change the image to `mongo:7`, start it, run `db.adminCommand({ setFeatureCompatibilityVersion: '7.0', confirm: true })` in `mongosh`, then change the image back to `mongo:8`. To start afresh instead, remove the volume with `docker compose down -v`, which deletes all game data.
-
-## Upgrading from 2.0
-
-Version 3 stores money differently, so existing accounts have to be converted once. The server and `npm run seed` refuse to run on a database that has not been converted. **Do not seed an existing database**: your stocks stay as they are.
-
-Conversion keeps accounts, cash (rounded to the cent), holdings and what was paid for them, history, achievements, watchlists and prices. Holdings in companies that are no longer listed are paid out in cash at cost. Daily and weekly leaderboards start again, and holdings are now valued at what selling them would pay, so total values drop slightly. It all happens in one database transaction, so it either completes or changes nothing.
-
-Stop the server first, and back up the database. Then, from `backend/`:
-
-```bash
-mongodump --uri="mongodb://localhost:27017/stockgame?directConnection=true" --archive=../../stockgame-backup.archive
-npm install
-npm run migrate -- --dry-run   # reports what would be converted
-npm run migrate
-npm start
-```
-
-With Docker:
-
-```bash
-docker compose build
-docker compose stop backend
-docker compose exec -T mongodb mongodump --db stockgame --archive > ../stockgame-backup.archive
-docker compose run --rm backend npm run migrate -- --dry-run
-docker compose run --rm backend npm run migrate
-docker compose up -d
-```
-
-To go back to 2.0, stop the server, drop the database (restoring over it would leave the new collections behind), restore the backup with `mongorestore --archive`, and run the old version.
+This version keeps everything in PostgreSQL. There is no converter for a game stored in MongoDB: it starts with an empty database, which you seed as above. Keep the old version if you need its accounts.
 
 ## The economy
 
@@ -144,11 +111,13 @@ Set these in `backend/.env`, or for Docker in your shell or a `.env` file next t
 | Variable | Default | Purpose |
 |---|---|---|
 | `JWT_SECRET` | required | Signs sign-in tokens |
-| `MONGODB_URI` | local database | Must point to a replica set |
+| `DATABASE_URL` | local database | PostgreSQL address |
+| `DATABASE_POOL_SIZE` | `10` | Database connections kept open at most |
 | `FINNHUB_API_KEY` | empty | Use real prices; without it prices are simulated |
 | `AUTO_NEWS` | `true` | Made-up news in simulated mode |
 | `CORS_ORIGINS` | empty | Other websites allowed to call the API |
 | `TRUST_PROXY` | empty | Number of reverse proxies in front of the app |
+| `SOCKET_COMPRESSION` | `true` | Compresses live price updates; `false` saves memory on a small server |
 | `API_RATE_LIMIT` | `600` | Requests per minute per address |
 | `AUTH_RATE_LIMIT` | `20` | Failed sign-ins per 15 minutes per address |
 | `REGISTER_RATE_LIMIT` | `10` | New accounts per hour per address |
@@ -170,10 +139,10 @@ Start the game with `REGISTER_RATE_LIMIT` of at least the number of bots and an 
 
 ## Tests
 
-The tests need a MongoDB replica set on `localhost:27017` (or set `MONGODB_TEST_URI`). They use their own databases, named `stocksim_test_*`, and delete them afterwards.
+The tests need a PostgreSQL server (set `TEST_DATABASE_URL` if it is not the one from `docker compose`). The account in that address must be allowed to create databases: the tests make their own, named `stocksim_test_*`, and delete them afterwards.
 
 ```bash
-docker compose up -d --wait mongodb
+docker compose up -d --wait postgres
 cd backend
 npm test
 ```

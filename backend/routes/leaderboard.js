@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const Transaction = require('../models/Transaction');
+const { tradesMade } = require('../services/tradeService');
 const { auth } = require('../middleware/auth');
 const valuation = require('../services/valuationService');
 const { HttpError, asyncHandler } = require('../utils/errors');
@@ -27,7 +27,7 @@ router.get('/my-rank', auth, asyncHandler(async (req, res) => {
   if (!entry) {
     throw new HttpError(404, 'Ranking not available yet');
   }
-  res.json({ ...entry, period, totalTrades: await Transaction.countDocuments({ userId: req.user.id, type: { $in: ['buy', 'sell'] } }) });
+  res.json({ ...entry, period, totalTrades: await tradesMade(req.user.id) });
 }));
 
 module.exports = router;

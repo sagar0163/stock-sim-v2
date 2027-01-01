@@ -1,5 +1,5 @@
 // Opening the market, checking that nothing has been created or lost, and reporting
-const mongoose = require('mongoose');
+const db = require('../db');
 const Account = require('../models/Account');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
@@ -16,21 +16,20 @@ const { roundShares } = require('../utils/shares');
 let problem = null;
 
 // Accounts written by version 2 still carry a dollar balance
-const needsMigration = async () =>
-  Boolean(await User.collection.findOne({ balance: { $exists: true } }, { projection: { _id: 1 } }));
+const needsMigration = () => User.table.exists('legacy_balance IS NOT NULL');
 
 // Creates the central bank's vault. This is the only place money is created. A new market
 // gets the whole supply; a market that had a treasury keeps its money in circulation and
 // gets a reserve added to the vault.
-const ensureBank = async (session) => {
-  if (await Account.exists({ _id: 'bank' }).session(session)) return;
-  const treasury = await Account.findById('treasury').session(session).lean();
+const ensureBank = async () => {
+  if (await Account.exists("id = 'bank'")) return;
+  const treasury = await Account.get('treasury');
   if (!treasury?.cents) {
     const cents = toCents(ECONOMY.supply);
     await ledger.post({
       kind: 'supply',
       postings: [{ account: 'supply', cents: -cents }, { account: 'bank', cents }]
-    }, session);
+    });
     return;
   }
   // The treasury's negative balance becomes the supply, and its fees move to the bank
@@ -42,31 +41,27 @@ const ensureBank = async (session) => {
       { account: 'supply', cents: treasury.cents - reserve },
       { account: 'bank', cents: reserve }
     ]
-  }, session);
-  await Account.updateOne({ _id: 'bank' }, { $set: { fees: treasury.fees || 0 } }, { session });
+  });
+  await Account.updateById('bank', { fees: treasury.fees || 0 });
 };
 
-const fundMaker = async (session) => {
-  if (await Account.exists({ _id: 'maker' }).session(session)) return;
+const fundMaker = async () => {
+  if (await Account.exists("id = 'maker'")) return;
   const cents = toCents(ECONOMY.makerCash);
   await ledger.post({
     kind: 'issue',
     postings: [{ account: 'bank', cents: -cents }, { account: 'maker', cents }]
-  }, session);
+  });
 };
 
 // Gives a stock its reference price and the market maker its shares. `held` is the number
 // of shares players already own, which only happens when old accounts are converted.
-const listStock = async (stock, session, held = []) => {
+const listStock = async (stock, held = []) => {
   const makerShares = pricing.sharesToList(stock.price);
   const k = pricing.impactFor(stock.price);
   const sold = held.reduce((sum, h) => sum + h.shares, 0);
   // The price stays as it is, with the players' shares counted as already sold
-  await Stock.updateOne(
-    { _id: stock._id },
-    { $set: { k, ref: pricing.refFor(stock.price, k, sold), makerShares: 0, issued: 0 } },
-    { session }
-  );
+  await Stock.updateById(stock._id, { k, ref: pricing.refFor(stock.price, k, sold), makerShares: 0, issued: 0 });
   await ledger.post({
     kind: held.length ? 'convert' : 'issue',
     postings: [
@@ -74,10 +69,10 @@ const listStock = async (stock, session, held = []) => {
       { account: 'maker', symbol: stock.symbol, shares: makerShares },
       ...held.map((h) => ({ account: String(h.userId), symbol: stock.symbol, shares: h.shares }))
     ]
-  }, session);
+  });
 };
 
-const unlisted = { ref: { $exists: false } };
+const UNLISTED = 'ref IS NULL';
 
 // Lists every stock that is not yet tradable. Safe to call at any time.
 const open = () => exclusive(async () => {
@@ -86,35 +81,27 @@ const open = () => exclusive(async () => {
   }
   // An empty database is left alone, so that it can still be seeded. An older market with a
   // treasury is upgraded even when it has nothing new to list.
-  const upgrade = !(await Account.exists({ _id: 'bank' })) && Boolean(await Account.exists({ _id: 'treasury' }));
-  if (!upgrade && !(await Stock.exists(unlisted))) return 0;
+  const upgrade = !(await Account.exists("id = 'bank'")) && await Account.exists("id = 'treasury'");
+  if (!upgrade && !(await Stock.exists(UNLISTED))) return 0;
   let listed = 0;
-  await mongoose.connection.transaction(async (session) => {
-    const stocks = await Stock.find(unlisted, 'symbol price').session(session).lean();
-    await ensureBank(session);
-    await fundMaker(session);
-    for (const stock of stocks) await listStock(stock, session);
+  await db.transaction(async () => {
+    const stocks = await Stock.find(UNLISTED, [], { fields: ['_id', 'symbol', 'price'] });
+    await ensureBank();
+    await fundMaker();
+    for (const stock of stocks) await listStock(stock);
     listed = stocks.length;
   });
   return listed;
 });
 
-const sum = async (model, pipeline) => (await model.aggregate(pipeline))[0] || {};
-
 const findProblems = async () => {
   const problems = [];
-  const [players, accounts, held, stocks, shorts] = await Promise.all([
-    sum(User, [{ $group: { _id: null, cash: { $sum: '$cash' }, lowest: { $min: '$cash' } } }]),
-    Account.find().lean(),
-    User.aggregate([
-      { $unwind: '$portfolio' },
-      { $group: { _id: '$portfolio.symbol', shares: { $sum: '$portfolio.quantity' }, lowest: { $min: '$portfolio.quantity' } } }
-    ]),
-    Stock.find({ ref: { $exists: true } }, 'symbol issued makerShares').lean(),
-    User.aggregate([
-      { $unwind: '$shorts' },
-      { $group: { _id: '$shorts.symbol', shares: { $sum: '$shorts.quantity' }, cents: { $sum: '$shorts.held' } } }
-    ])
+  const [[players], accounts, held, stocks, shorts] = await Promise.all([
+    db.rows('SELECT coalesce(sum(cash), 0) AS cash, min(cash) AS lowest FROM users'),
+    Account.find(),
+    db.rows('SELECT symbol AS _id, sum(quantity) AS shares, min(quantity) AS lowest FROM holdings GROUP BY symbol'),
+    Stock.find('ref IS NOT NULL', [], { fields: ['symbol', 'issued', 'makerShares'] }),
+    db.rows('SELECT symbol AS _id, sum(quantity) AS shares, sum(held) AS cents FROM shorts GROUP BY symbol')
   ]);
 
   const cash = accounts.reduce((total, a) => total + a.cents, (players.cash || 0) + shorts.reduce((total, s) => total + s.cents, 0));
@@ -156,13 +143,17 @@ const assertSound = () => {
 };
 
 const summary = async () => {
+  const totalsOf = async (where) =>
+    (await db.rows(`SELECT coalesce(sum(cash), 0) AS cash, count(*) AS count FROM users WHERE ${where}`))[0];
   const [players, accounts, growth, bots] = await Promise.all([
-    sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }]),
-    Account.find().lean(),
-    GrowthState.findById('state').lean(),
-    sum(User, [{ $match: { role: 'bot', goneAt: null } }, { $group: { _id: null, cash: { $sum: '$cash' }, count: { $sum: 1 } } }])
+    totalsOf("role <> 'bot'"),
+    Account.find(),
+    GrowthState.get('state'),
+    totalsOf("role = 'bot' AND gone_at IS NULL")
   ]);
-  const locked = (await sum(User, [{ $match: { role: { $ne: 'bot' } } }, { $unwind: '$shorts' }, { $group: { _id: null, cents: { $sum: '$shorts.held' } } }])).cents || 0;
+  const [{ cents: locked }] = await db.rows(
+    "SELECT coalesce(sum(s.held), 0) AS cents FROM shorts s JOIN users u ON u.id = s.user_id WHERE u.role <> 'bot'"
+  );
   const account = (id) => accounts.find((a) => a._id === id) || { cents: 0, fees: 0 };
   return {
     totalSupply: fromCents(-account('supply').cents),

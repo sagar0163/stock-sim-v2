@@ -18,12 +18,12 @@ const { roundMoney } = require('../utils/money');
 const { exclusive } = require('../utils/queue');
 
 // k, how strongly orders move the price, lets the web app show what an order will come to
-const LIST_FIELDS = 'symbol name price previousPrice change changePercent dayOpen dayDate volume sector k status';
+const LIST_FIELDS = '_id symbol name price previousPrice change changePercent dayOpen dayDate volume sector k status';
 
 // Quotes fetched per tick in live mode; the free tier allows 60 a minute
 const LIVE_QUOTES_PER_TICK = 4;
 
-const PRICE_FIELDS = 'symbol sector price dayOpen dayDate ref k issued makerShares';
+const PRICE_FIELDS = ['_id', 'symbol', 'sector', 'price', 'dayOpen', 'dayDate', 'ref', 'k', 'issued', 'makerShares'];
 
 // Standard normal random number (Box-Muller)
 const gaussian = () =>
@@ -60,25 +60,19 @@ const priceUpdate = (stock, mid, dayOpen, date) => {
   const price = pricing.priceOf(mid);
   const change = roundMoney(price - dayOpen);
   return {
-    updateOne: {
-      filter: { _id: stock._id },
-      update: {
-        $set: {
-          price,
-          ...(pricing.isListed(stock) && { ref: pricing.refFor(mid, stock.k, pricing.netSold(stock)) }),
-          previousPrice: stock.price,
-          dayOpen,
-          dayDate: date,
-          change,
-          changePercent: dayOpen > 0 ? roundMoney((change / dayOpen) * 100) : 0,
-          lastUpdated: new Date()
-        },
-        $push: {
-          priceHistory: { $each: [{ price, timestamp: new Date() }], $slice: -MARKET.historyPoints }
-        },
-        $inc: { volume: Math.floor(Math.random() * 10000) }
-      }
-    }
+    _id: stock._id,
+    set: {
+      price,
+      ...(pricing.isListed(stock) && { ref: pricing.refFor(mid, stock.k, pricing.netSold(stock)) }),
+      previousPrice: stock.price,
+      dayOpen,
+      dayDate: date,
+      change,
+      changePercent: dayOpen > 0 ? roundMoney((change / dayOpen) * 100) : 0,
+      lastUpdated: new Date()
+    },
+    point: { price, timestamp: new Date() },
+    volume: Math.floor(Math.random() * 10000)
   };
 };
 
@@ -136,7 +130,7 @@ class MarketSimulator {
     // Price changes share a queue with trades, so that neither overwrites the other
     await exclusive(async () => {
       const date = pricing.dayKey();
-      const stocks = await Stock.find({}, PRICE_FIELDS).lean();
+      const stocks = await Stock.find('', [], { fields: PRICE_FIELDS });
       const updates = [];
       const shockFor = shocks();
 
@@ -152,7 +146,7 @@ class MarketSimulator {
         }
       }
 
-      if (updates.length) await Stock.bulkWrite(updates, { ordered: false });
+      if (updates.length) await Stock.bulkWrite(updates);
       await history.record(date);
     });
 
@@ -170,7 +164,7 @@ class MarketSimulator {
   }
 
   async fetchQuotes() {
-    const symbols = (await Stock.find({}, 'symbol').sort({ symbol: 1 }).lean()).map((s) => s.symbol);
+    const symbols = (await Stock.find('', [], { fields: ['symbol'], order: 'symbol' })).map((s) => s.symbol);
     const quotes = new Map();
     const batch = Math.min(LIVE_QUOTES_PER_TICK, symbols.length);
     for (let i = 0; i < batch; i++) {
@@ -184,7 +178,8 @@ class MarketSimulator {
 
   async broadcast() {
     if (!this.io) return;
-    this.io.emit('market-update', (await Stock.find({}, LIST_FIELDS).lean()).map(pricing.listing));
+    // Without database ids: the app knows companies by symbol, and random ids do not compress
+    this.io.emit('market-update', (await Stock.find('', [], { fields: LIST_FIELDS.split(' ') })).map(({ _id, __v, ...stock }) => pricing.listing(stock)));
   }
 
   // Saves a market event and, in simulated mode, moves the prices of its sectors
@@ -206,16 +201,16 @@ class MarketSimulator {
     // Without separate moves, every named sector moves by the same amount
     const percents = new Map((moves || sectors.map((sector) => ({ sector, percent: impact }))).map((m) => [m.symbol || m.sector, m.percent]));
     const event = await exclusive(async () => {
-      const news = new MarketEvent({
+      const news = {
         title, description, type, sectors, impact, moves, source,
         endTime: new Date(Date.now() + durationMs)
-      });
-      await news.validate();
+      };
+      MarketEvent.validate(news);
 
       if (this.mode === 'simulated' && [...percents.values()].some(Boolean)) {
         const date = pricing.dayKey();
         const names = [...percents.keys()];
-        const stocks = await Stock.find({ $or: [{ sector: { $in: names } }, { symbol: { $in: names } }] }, PRICE_FIELDS).lean();
+        const stocks = await Stock.find('sector = ANY($1) OR symbol = ANY($1)', [names], { fields: PRICE_FIELDS });
         const updates = stocks
           // News cannot move a price that has stopped for the day, or move one past the limit
           .filter((stock) => percents.has(stock.symbol) || !pricing.isHalted(stock, date))
@@ -235,18 +230,18 @@ class MarketSimulator {
         if (updates.length) await Stock.bulkWrite(updates);
       }
       // Saved after the prices move, so nobody can read the news and trade at the old price
-      return news.save();
+      return MarketEvent.insert(news);
     });
 
     // News can carry a price past waiting orders
     await orders.run();
-    if (this.io) this.io.emit('market-event', event.toObject());
+    if (this.io) this.io.emit('market-event', event);
     await this.broadcast();
     return event;
   }
 
   async createRandomEvent() {
-    const available = await Stock.distinct('sector');
+    const available = await Stock.sectors();
     const sectors = SECTORS.filter((s) => available.includes(s));
     if (!sectors.length) return null;
     const sector = sectors[Math.floor(Math.random() * sectors.length)];
@@ -261,7 +256,7 @@ class MarketSimulator {
   }
 
   async expireEvents() {
-    await MarketEvent.updateMany({ active: true, endTime: { $lte: new Date() } }, { active: false });
+    await MarketEvent.update('active AND end_time <= $1', [new Date()], { active: false });
   }
 }
 

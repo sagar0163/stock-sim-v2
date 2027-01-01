@@ -17,7 +17,7 @@
 //
 // Bots see only what a player is shown: prices, daily history, published results and news.
 const crypto = require('crypto');
-const mongoose = require('mongoose');
+const db = require('../db');
 const Account = require('../models/Account');
 const DailyBar = require('../models/DailyBar');
 const MarketEvent = require('../models/MarketEvent');
@@ -91,25 +91,26 @@ const names = () => Array.from({ length: BOTS.count }, (_, i) => {
 const pick = (list, random) => list[Math.floor(random() * list.length)];
 
 // Opens a bot's account with money from the vault, unless that would leave the vault short
-const open = (username) => exclusive(() => mongoose.connection.transaction(async (session) => {
-  const cents = toCents(BOTS.cash);
-  const vault = (await Account.findById('bank').session(session).lean())?.cents || 0;
-  if (vault - cents < toCents(BOTS.vaultKeeps)) return;
-  const bot = new User({
-    username, email: `${username}@bots.invalid`, role: 'bot',
-    // Nobody signs in as a bot
-    password: crypto.randomBytes(32).toString('hex')
-  });
-  await ledger.grant(bot, cents, 'grant', session);
-  await bot.save({ session });
-}));
+const open = async (username) => {
+  // Nobody signs in as a bot. Hashed before the queue that all trades wait in.
+  const password = await User.hashPassword(crypto.randomBytes(32).toString('hex'));
+  await exclusive(() => db.transaction(async () => {
+    const cents = toCents(BOTS.cash);
+    const vault = (await Account.get('bank'))?.cents || 0;
+    if (vault - cents < toCents(BOTS.vaultKeeps)) return;
+    // Built anew in each attempt, as the money is added to it
+    const bot = await User.insert({ username, email: `${username}@bots.invalid`, role: 'bot', password });
+    await ledger.grant(bot, cents, 'grant');
+    await User.save(bot);
+  }));
+};
 
 // Creates any bot that is missing. The place of one that went bust stays empty for a while,
 // then goes to a new bot of any kind, under a name that was never used.
 const ensure = async (random = Math.random) => {
-  const taken = new Set((await User.find({ username: /^bot\./ }, 'username').lean()).map((b) => b.username));
+  const taken = new Set((await User.table.find("username LIKE 'bot.%'", [], { fields: ['username'] })).map((b) => b.username));
   const since = new Date(Date.now() - BOTS.replaceAfterMs);
-  const filled = await User.countDocuments({ role: 'bot', $or: [{ goneAt: null }, { goneAt: { $gt: since } }] });
+  const filled = await User.table.count("role = 'bot' AND (gone_at IS NULL OR gone_at > $1)", [since]);
   for (let i = filled; i < BOTS.count; i++) {
     let username = names().find((n) => !taken.has(n));
     const style = pick(Object.keys(STYLES), random);
@@ -118,7 +119,7 @@ const ensure = async (random = Math.random) => {
     try {
       await open(username);
     } catch (error) {
-      if (error.code !== 11000) throw error;
+      if (error.code !== '23505') throw error;
     }
   }
 };
@@ -126,9 +127,9 @@ const ensure = async (random = Math.random) => {
 // One headline a bot has noticed, as the percent it takes it to mean for a company. It is
 // between a quarter of an hour and half a day old, and one in five is misread.
 const readNews = async (random, now) => {
-  const events = await MarketEvent.find({
-    startTime: { $gt: new Date(now - 12 * HOUR_MS), $lte: new Date(now - (0.25 + random() * 6) * HOUR_MS) }
-  }, 'title sectors impact moves').sort({ startTime: 1 }).lean();
+  const events = await MarketEvent.find('start_time > $1 AND start_time <= $2',
+    [new Date(now - 12 * HOUR_MS), new Date(now - (0.25 + random() * 6) * HOUR_MS)],
+    { fields: ['title', 'sectors', 'impact', 'moves'], order: 'start_time' });
   const event = pick(events.filter((e) => Math.abs(e.impact) >= 0.5), random);
   const sign = random() < 0.2 ? -1 : 1;
   // A headline that names a company is about that one only
@@ -143,9 +144,9 @@ const readNews = async (random, now) => {
 
 // What a bot knows of each company, all of it on show to players
 const survey = async (random, now = Date.now()) => {
-  const stocks = await Stock.find({ k: { $gt: 0 } }, 'symbol sector price k status results').lean();
+  const stocks = await Stock.find('k > 0', [], { fields: ['symbol', 'sector', 'price', 'k', 'status', 'results'] });
   const [bars, news] = await Promise.all([
-    DailyBar.find({ date: { $gte: pricing.dayKey(new Date(now - 5 * DAY_MS)) } }, 'symbol open').sort({ date: -1 }).lean(),
+    DailyBar.find('date >= $1', [pricing.dayKey(new Date(now - 5 * DAY_MS))], { fields: ['symbol', 'open'], order: 'date DESC' }),
     readNews(random, now)
   ]);
   // Newest first, so the oldest day is the one that stays
@@ -174,9 +175,11 @@ const survey = async (random, now = Date.now()) => {
 // way from where the company listed.
 const roomFor = ({ k }, held) => (BOTS.maxHolding * ECONOMY.impactPerDollar) / k - held;
 
-const cancelOrders = async (bot, filter) => {
-  for (const { _id } of await Order.find({ ...filter, userId: bot._id, status: 'open' }, '_id').lean()) {
-    await orders.cancel(bot._id, _id);
+const waitingOf = (userId) => Order.find("user_id = $1 AND status = 'open'", [userId], { order: 'created_at, id' });
+
+const cancelOrders = async (bot, { symbol, side } = {}) => {
+  for (const order of await waitingOf(bot._id)) {
+    if ((!symbol || order.symbol === symbol) && (!side || order.side === side)) await orders.cancel(bot._id, order._id);
   }
 };
 
@@ -215,8 +218,8 @@ const buy = async (bot, companies, waiting, { keep, caution }, random) => {
 // Puts a stop-loss under shares that have none, a random distance down and closer with caution
 const protect = async (botId, companies, caution, random) => {
   const [bot, stops] = await Promise.all([
-    User.findById(botId, 'portfolio').lean(),
-    Order.find({ userId: botId, side: 'sell', status: 'open' }, 'symbol quantity').lean()
+    User.findById(botId),
+    waitingOf(botId).then((list) => list.filter((o) => o.side === 'sell'))
   ]);
   for (const { symbol, quantity } of bot.portfolio) {
     const covered = stops.filter((o) => o.symbol === symbol).reduce((sum, o) => sum + o.quantity, 0);
@@ -231,23 +234,23 @@ const protect = async (botId, companies, caution, random) => {
 
 // Takes what a bust bot has left back into the vault and ends its account, which stays on
 // record. The news names no company and moves no price, and there is nothing left to sell.
-const close = (bot) => exclusive(() => mongoose.connection.transaction(async (session) => {
-  const user = await User.findById(bot._id).session(session);
-  await ledger.grant(user, -user.cash, 'grant', session);
+const close = (bot) => exclusive(() => db.transaction(async () => {
+  const user = await User.findById(bot._id);
+  await ledger.grant(user, -user.cash, 'grant');
   user.goneAt = new Date();
-  await user.save({ session });
+  await User.save(user);
   const { name, lesson } = styleOf(bot);
-  await MarketEvent.create([{
+  await MarketEvent.insert({
     title: `A ${name} has gone bust`,
     description: `One of the market's bot traders started with $${BOTS.cash} and lost more than ${Math.round((1 - BOTS.bustBelow) * 100)}% of it. ${lesson}`,
     source: 'auto', endTime: new Date(Date.now() + DAY_MS)
-  }], { session });
+  });
 }));
 
 // A bust bot sells one holding each time it looks, and closes once it has none. A company that
 // has stopped trading is tried again later.
 const windUp = async (bot, held, random) => {
-  if (!bot.bustAt) await User.updateOne({ _id: bot._id }, { bustAt: new Date() });
+  if (!bot.bustAt) await User.table.updateById(bot._id, { bustAt: new Date() });
   await cancelOrders(bot);
   if (held.length) return sell(bot, pick(held, random));
   await close(bot);
@@ -282,7 +285,7 @@ const act = async (bot, random = Math.random) => {
     if (bot.bustAt || worth < BOTS.cash * BOTS.bustBelow) return await windUp(bot, held, random);
     // A limit order that has waited two days is given up
     const waiting = [];
-    for (const order of await Order.find({ userId: bot._id, side: 'buy', status: 'open' }).lean()) {
+    for (const order of (await waitingOf(bot._id)).filter((o) => o.side === 'buy')) {
       if (Date.now() - order.createdAt > 2 * DAY_MS) await orders.cancel(bot._id, order._id);
       else waiting.push(order);
     }
@@ -302,13 +305,14 @@ const act = async (bot, random = Math.random) => {
 // Called once for every tick of the market
 const maybeRun = async (random = Math.random) => {
   if (pricing.isLive() || process.env.BOTS === 'false') return null;
-  if (await User.countDocuments({ role: 'bot', goneAt: null }) < BOTS.count) await ensure(random);
-  const bots = await User.find({ role: 'bot', goneAt: null }, 'username bustAt').lean();
+  const active = "role = 'bot' AND gone_at IS NULL";
+  if (await User.table.count(active) < BOTS.count) await ensure(random);
+  const bots = await User.table.find(active, [], { fields: ['_id', 'username', 'bustAt'] });
   const chosen = pick(bots, random);
   if (!chosen) return null;
   const looks = chosen.bustAt ? BOTS.bustLooks : styleOf(chosen).looks;
   if (random() >= (looks * bots.length * MARKET.tickMs) / DAY_MS) return null;
-  return act(await User.findById(chosen._id).lean(), random);
+  return act(await User.findById(chosen._id), random);
 };
 
 module.exports = { ensure, act, maybeRun, survey, STYLES };

@@ -1,9 +1,9 @@
 // Load test: many signed-in players with a live connection each, doing what a player does.
-// Makes its own accounts, so point MONGODB_URI at a database that can be thrown away, and
+// Makes its own accounts, so point DATABASE_URL at a database that can be thrown away, and
 // run it against a server using the same database and JWT_SECRET.
 //
 //   node scripts/load.js --players 100,500,1000 --seconds 40 --every 20
-const mongoose = require('mongoose');
+const db = require('../db');
 const User = require('../models/User');
 const ledger = require('../services/ledger');
 const { generateToken } = require('../middleware/auth');
@@ -41,28 +41,29 @@ const chooseAction = () => {
 
 const prepare = async (count) => {
   // It creates money and accounts, so it refuses any database not named for load testing
-  if (!/\/[^/?]*load[^/?]*(\?|$)/.test(process.env.MONGODB_URI || '')) {
-    throw new Error('Set MONGODB_URI to a database with "load" in its name');
+  if (!/\/[^/?]*load[^/?]*(\?|$)/.test(process.env.DATABASE_URL || '')) {
+    throw new Error('Set DATABASE_URL to a database with "load" in its name');
   }
-  await mongoose.connect(process.env.MONGODB_URI);
-  const have = await User.find({ username: /^load\./ }, '_id').limit(count).lean();
+  await db.connect();
+  const have = await User.table.find("username LIKE 'load.%'", [], { fields: ['_id'], tail: `LIMIT ${Number(count)}` });
   const ids = have.map((u) => u._id);
   if (ids.length < count) {
     // A bigger vault than the game has, so that the server is measured and not the money supply
     const extra = toCents(STARTING_BALANCE) * (count - ids.length);
-    await mongoose.connection.transaction((session) => ledger.post({
+    await ledger.post({
       kind: 'supply', postings: [{ account: 'supply', cents: -extra }, { account: 'bank', cents: extra }]
-    }, session));
+    });
   }
   for (let i = ids.length; i < count; i++) {
-    const user = new User({ username: `load.${i}`, email: `load.${i}@example.test`, password: 'not-used-by-this-test' });
-    await mongoose.connection.transaction(async (session) => {
-      await ledger.grant(user, toCents(STARTING_BALANCE), 'grant', session);
-      await user.save({ session });
+    // Made inside the transaction, so that a repeated attempt does not add the money twice
+    const user = await db.transaction(async () => {
+      const added = await User.insert({ username: `load.${i}`, email: `load.${i}@example.test`, password: 'not-used-by-this-test' });
+      await ledger.grant(added, toCents(STARTING_BALANCE), 'grant');
+      return User.save(added);
     });
     ids.push(user._id);
   }
-  await mongoose.disconnect();
+  await db.disconnect();
   return ids.map(generateToken);
 };
 
