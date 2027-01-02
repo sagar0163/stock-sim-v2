@@ -21,8 +21,11 @@ const seeded = (seed) => () => {
 describe('bots', () => {
   before(() => t.start('bots'));
   after(() => t.stop());
+  // There are only a few companies here, so a test of a full bot lets it hold fewer
+  const usual = Object.fromEntries(Object.entries(bots.STYLES).map(([name, style]) => [name, style.companies]));
   beforeEach(async () => {
     await t.resetData();
+    for (const [name, companies] of Object.entries(usual)) bots.STYLES[name].companies = companies;
   });
 
   const trade = async (rounds, seed) => {
@@ -160,6 +163,7 @@ describe('bots', () => {
 
     await t.resetData();
     await bots.ensure();
+    bots.STYLES.news.companies = 5;
     const full = (await bot('bot.news1'))._id;
     const symbols = (await t.Stock.find().lean()).slice(0, bots.STYLES.news.companies);
     for (const { symbol, price: at } of symbols) {
@@ -175,6 +179,7 @@ describe('bots', () => {
 
   it('bots with too many companies sell one at a time', async () => {
     await bots.ensure();
+    bots.STYLES.trend.companies = 5;
     await spread('bot.trend1');
     const many = (await bot('bot.trend1')).portfolio.length;
     assert.ok(many > bots.STYLES.trend.companies);
@@ -195,6 +200,35 @@ describe('bots', () => {
     await orders.run();
     assert.equal((await bot('bot.trend1')).portfolio.length, 0);
     await t.assertBalanced();
+  });
+
+  it('move a stop up behind a rising price, and do not buy straight back', async () => {
+    await bots.ensure();
+    await praise('AAPL');
+    await look('bot.trend1', 1);
+    const { _id } = await bot('bot.trend1');
+    const stops = () => t.Order.find({ userId: _id, status: 'open' }).lean();
+    const [first] = await stops();
+    const { price } = await t.Stock.findOne({ symbol: 'AAPL' }).lean();
+
+    await t.setPrice('AAPL', price * 1.3);
+    await look('bot.trend1', 1);
+    const [moved, ...others] = await stops();
+    assert.equal(others.length, 0);
+    assert.ok(moved.price > first.price && moved.price < price * 1.3);
+
+    await t.setPrice('AAPL', moved.price - 1);
+    await orders.run();
+    assert.equal((await bot('bot.trend1')).portfolio.length, 0);
+    assert.deepEqual(await look('bot.trend1', 3), []);
+    await t.assertBalanced();
+  });
+
+  it('sell a company in trouble', async () => {
+    await bots.ensure();
+    await executeTrade((await bot('bot.bargain1'))._id, { symbol: 'AAPL', side: 'buy', quantity: 60 });
+    await t.Stock.updateOne({ symbol: 'AAPL' }, { status: 'distressed' });
+    assert.deepEqual((await look('bot.bargain1', 1)).map((o) => [o.symbol, o.side]), [['AAPL', 'sell']]);
   });
 
   it('value bots go by price to earnings, news bots by headlines that are not fresh', async () => {
