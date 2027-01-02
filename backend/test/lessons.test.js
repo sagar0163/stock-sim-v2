@@ -29,6 +29,11 @@ describe('paid lessons', () => {
     assert.equal(now.balance, before.balance + 5000);
     assert.equal(now.totalPnL, before.totalPnL);
 
+    // What was learned can be read again, and nothing else is given away
+    assert.deepEqual(open.learned, []);
+    assert.deepEqual((await status(player)).body.learned,
+      [{ id: first.id, title: first.title, question: first.question, answer: first.options[first.answer], why: first.why }]);
+
     assert.equal((await answer(player, second.id, second.answer)).status, 403);
     assert.equal((await answer(player, first.id, first.answer)).status, 400);
     await economy.check();
@@ -41,6 +46,8 @@ describe('paid lessons', () => {
     const wrong = await answer(player, LESSONS[0].id, (LESSONS[0].answer + 1) % 3);
     assert.deepEqual(wrong.body, { correct: false, paid: 0, why: null, hint: LESSONS[0].hint });
     assert.ok(LESSONS.every((l) => l.hint && !l.hint.includes(l.options[l.answer])));
-    assert.equal((await status(player)).body.locked, 'tomorrow');
+    const after = (await status(player)).body;
+    assert.equal(after.locked, 'tomorrow');
+    assert.deepEqual(after.learned, []);
   });
 });

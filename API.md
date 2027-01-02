@@ -373,4 +373,4 @@ Status codes:
 
 ## Lessons
 
-`GET /api/lessons` (player) gives the next question. `POST /api/lessons/answer` with `{ lesson, choice }` answers it: one try a day, after a first trade.
+`GET /api/lessons` (player) gives the next question. `learned` lists the lessons this player has already answered rightly, each with its answer and reason. `POST /api/lessons/answer` with `{ lesson, choice }` answers it: one try a day, after a first trade.

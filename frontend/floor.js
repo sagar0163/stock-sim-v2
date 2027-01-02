@@ -255,7 +255,7 @@ window.Floor = (() => {
 
       return () => h('canvas', {
         ref: canvas, class: 'floor-map', tabindex: 0, role: 'application',
-        'aria-label': `Market map. ${props.selected || 'No company'} selected. Use the arrow keys to choose a company and Enter to trade it.`,
+        'aria-label': `Market map of ${props.stocks.length} companies. Use the arrow keys to choose a company and Enter to trade it. The Market screen has the same companies as a list.`,
         onClick: press, onKeydown: key
       });
     }
