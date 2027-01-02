@@ -1,4 +1,4 @@
-/* global Vue, io, Floor, Learn */
+/* global Vue, io, Floor, Learn, Icons, Currency */
 const { createApp, ref, reactive, computed, watch, nextTick, onMounted, h } = Vue;
 
 const { money, realMoney } = Currency;
@@ -11,6 +11,11 @@ const signedPercent = (value) => {
 const trend = (value) => (Number(value) > 0 ? 'up' : Number(value) < 0 ? 'down' : 'flat');
 const arrow = (value) => (Number(value) > 0 ? '▲' : Number(value) < 0 ? '▼' : '•');
 const when = (value) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+// Days from the server have no time and are in UTC
+const day = (value) => new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const clock = (value) => new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
+// Under this width a company's panel on the Floor is a sheet over the map. The stylesheet has the same number.
+const SHEET = '(max-width: 999px)';
 const round = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 const newRequestId = () => (crypto.randomUUID
   ? crypto.randomUUID()
@@ -55,6 +60,7 @@ const PriceChart = {
   // `cost` is what buying and then selling loses, in percent; `empty` says why there is no chart yet
   props: {
     points: { type: Array, default: () => [] }, daily: Boolean, cost: { type: Number, default: 0 },
+    paid: { type: Number, default: 0 }, // what the player's shares cost them each, drawn as a level
     empty: { type: String, default: 'Price history will appear as the market moves.' }
   },
   setup(props) {
@@ -70,12 +76,18 @@ const PriceChart = {
         ? points.map((p) => (values[0] * p.market) / points[0].market)
         : null;
       // A move of a fraction of a percent is drawn as the small thing it is
-      const bounds = flatEnough(market ? [...values, ...market] : values);
+      // What the player paid is shown only where it does not squash the prices
+      const paid = props.paid && props.paid > low * 0.9 && props.paid < high * 1.1 ? props.paid : 0;
+      const bounds = flatEnough([...values, ...(market || []), ...(paid ? [paid] : [])]);
       const path = linePath(values, 600, 200, 4, bounds);
       const bottom = Math.min(...bounds);
       const marks = [5 / 6, 1 / 2, 1 / 6].map((part) => ({
         y: 196 - part * 192, price: bottom + part * (Math.max(...bounds) - bottom)
       }));
+      const level = (price) => {
+        const y = 196 - ((price - bottom) / (Math.max(...bounds) - bottom)) * 192;
+        return { y1: y, y2: y };
+      };
       const moved = Math.abs(values[values.length - 1] / values[0] - 1) * 100;
       const change = (list) => signedPercent((list[list.length - 1] / list[0] - 1) * 100);
       const direction = trend(values[values.length - 1] - values[0]);
@@ -103,6 +115,7 @@ const PriceChart = {
           h('path', { class: 'area', d: `${path}L596,200L4,200Z` }),
           h('path', { class: 'line', d: path }),
           market ? h('path', { class: 'market-line', d: linePath(market, 600, 200, 4, bounds) }) : null,
+          paid ? h('line', { class: 'paid', x1: 0, x2: 600, ...level(paid) }) : null,
           hover.value === null ? null : h('line', { class: 'cursor', x1: x, x2: x, y1: 0, y2: 200 })
         ]), h('div', { class: 'chart-prices', 'aria-hidden': 'true' },
           marks.map(({ y, price }) => h('span', { style: { top: `${y / 2}%` } }, axisPrice(price))))]),
@@ -114,8 +127,9 @@ const PriceChart = {
         ]),
         market ? h('div', { class: 'chart-meta' }, [
           h('span', `This company ${change(values)}`),
-          h('span', `All companies (dashed) ${change(market)}`)
+          h('span', { class: 'chart-key' }, [h('i', { class: 'market-key' }), `All companies ${change(market)}`])
         ]) : null,
+        paid ? h('div', { class: 'chart-key' }, [h('i', { class: 'paid-key' }), `You paid ${money(paid)} a share on average`]) : null,
         moved < props.cost
           ? h('small', { class: 'muted' }, `A small move: less than the ${props.cost.toFixed(1)}% it costs to buy and then sell.`)
           : null
@@ -124,28 +138,70 @@ const PriceChart = {
   }
 };
 
-const VIEWS = [
-  { id: 'dashboard', label: 'Floor', icon: '◉', primary: true },
-  { id: 'market', label: 'Market', icon: '↗', primary: true },
-  { id: 'portfolio', label: 'Portfolio', icon: '▦', primary: true },
-  { id: 'leaderboard', label: 'Ranks', icon: '♛', primary: true },
-  { id: 'awards', label: 'Learn', icon: '✪' },
-  { id: 'watchlist', label: 'Watchlist', icon: '★' },
-  { id: 'history', label: 'History', icon: '☰' },
-  { id: 'news', label: 'News', icon: '✉' },
-  { id: 'bank', label: 'Banks', icon: '⌂' },
-  { id: 'shop', label: 'Shop', icon: '＄' },
-  { id: 'admin', label: 'Admin', icon: '⚙', admin: true }
+// Companies as rows, so that they can be compared. `sort` is left out where the order is fixed.
+const StockTable = {
+  components: { SparkLine, UiIcon: Icons.Icon },
+  props: { stocks: { type: Array, required: true }, watching: { type: Object, required: true }, held: { type: Object, required: true }, sort: { type: String, default: '' } },
+  emits: ['open', 'watch', 'sort'],
+  setup(props, { emit }) {
+    const COLUMNS = [
+      { name: 'company', label: 'Company', orders: ['symbol'] },
+      { name: 'sector', label: 'Sector' },
+      { name: 'line', label: 'Last minutes' },
+      { name: 'price', label: 'Price', orders: ['price_desc', 'price_asc'] },
+      { name: 'change', label: 'Today', orders: ['gainers', 'losers'] },
+      { name: 'own', label: 'You own' }
+    ];
+    const DIRECTIONS = { symbol: 'ascending', price_asc: 'ascending', losers: 'ascending', price_desc: 'descending', gainers: 'descending' };
+    const sorted = (c) => (c.orders?.includes(props.sort) ? DIRECTIONS[props.sort] : null);
+    const sortBy = (c) => emit('sort', c.orders[(c.orders.indexOf(props.sort) + 1) % c.orders.length]);
+    return { COLUMNS, sorted, sortBy, money, signedPercent, trend, arrow };
+  },
+  template: `
+    <div class="table-wrap"><table class="list stocks">
+      <thead><tr>
+        <th v-for="c in COLUMNS" :key="c.name" :class="'c-' + c.name" :aria-sort="sorted(c)">
+          <button v-if="sort && c.orders" type="button" class="sort" @click="sortBy(c)">{{ c.label }}<span aria-hidden="true">{{ sorted(c) === 'ascending' ? ' ↑' : sorted(c) ? ' ↓' : '' }}</span></button>
+          <template v-else>{{ c.label }}</template>
+        </th>
+        <th class="c-watch"><span class="sr">Watch</span></th>
+      </tr></thead>
+      <tbody>
+        <tr v-for="s in stocks" :key="s.symbol" class="opens" @click="$emit('open', s.symbol)">
+          <td class="c-company"><button type="button" class="row-open" :aria-label="s.symbol + ', ' + s.name + ': see the company'" @click.stop="$emit('open', s.symbol)"><strong>{{ s.symbol }}</strong><small class="muted">{{ s.name }}</small></button></td>
+          <td class="c-sector muted">{{ s.sector }}</td>
+          <td class="c-line"><spark-line :values="s.spark"></spark-line></td>
+          <td class="c-price">{{ money(s.price) }}</td>
+          <td class="c-change" :class="trend(s.changePercent)">{{ arrow(s.changePercent) }} {{ signedPercent(s.changePercent) }}</td>
+          <td class="c-own"><span v-if="held[s.symbol]" class="gold">{{ money(held[s.symbol]) }}</span><span v-else class="muted" aria-hidden="true">–</span></td>
+          <td class="c-watch"><button type="button" class="star" :class="{ on: watching.has(s.symbol) }" :aria-pressed="watching.has(s.symbol)" :aria-label="'Watch ' + s.symbol" @click.stop="$emit('watch', s.symbol)"><ui-icon name="star" :fill="watching.has(s.symbol)"></ui-icon></button></td>
+        </tr>
+      </tbody>
+    </table></div>`
+};
+
+// Five places, the same on every device. Each has one or more sections, and every section has an address.
+const PLACES = [
+  { id: 'dashboard', label: 'Floor', icon: 'floor', sections: [{ id: 'dashboard', label: 'Floor' }] },
+  { id: 'market', label: 'Market', icon: 'market', sections: [{ id: 'market', label: 'Companies' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'news', label: 'News' }] },
+  { id: 'portfolio', label: 'Portfolio', icon: 'portfolio', sections: [{ id: 'portfolio', label: 'Holdings' }, { id: 'history', label: 'History' }, { id: 'bank', label: 'Banks' }] },
+  { id: 'learn', label: 'Learn', icon: 'learn', sections: [{ id: 'learn', label: 'Lessons' }, { id: 'challenges', label: 'Challenges' }, { id: 'badges', label: 'Badges' }, { id: 'words', label: 'Words' }] },
+  { id: 'leaderboard', label: 'Ranks', icon: 'ranks', sections: [{ id: 'leaderboard', label: 'Players' }, { id: 'economy', label: 'Economy' }] }
 ];
+// Reached from the account menu
+const EXTRAS = [
+  { id: 'shop', label: 'Shop', icon: 'shop', sections: [{ id: 'shop', label: 'Shop' }] },
+  { id: 'admin', label: 'Admin', icon: 'admin', admin: true, sections: [{ id: 'admin', label: 'Admin' }] }
+];
+const OLD_ADDRESSES = { awards: 'learn' };
 
 createApp({
-  components: { SparkLine, PriceChart, LoadingBlock, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term, MoneyInput: Currency.MoneyInput },
+  components: { UiIcon: Icons.Icon, StockTable, PriceChart, LoadingBlock, FloorMap: Floor.FloorMap, CallChart: Floor.CallChart, HoldButton: Floor.HoldButton, Term: Learn.Term, MoneyInput: Currency.MoneyInput },
   setup() {
     const token = ref(localStorage.getItem('token'));
     const user = ref(null);
     const booting = ref(Boolean(token.value));
     const view = ref('dashboard');
-    const menuOpen = ref(false);
     const connected = ref(false);
     const market = reactive({ mode: 'simulated', sectors: [], costs: { spread: 0, feeRate: 0 }, startingBalance: 0, gameYearDays: 28 });
     const quotes = reactive({});
@@ -175,7 +231,6 @@ createApp({
       history.items = [];
       awards.value = [];
       Object.assign(lessons, { data: null, result: null });
-      menuOpen.value = false;
       for (const key of Object.keys(errors)) delete errors[key];
     };
 
@@ -211,14 +266,18 @@ createApp({
     // What each screen loads. When one of these fails the screen says so and offers to try again;
     // anything else is reported in a message.
     const SECTIONS = {
-      dashboard: ['stocks', 'portfolio', 'news', 'awards', 'lessons'],
+      dashboard: ['stocks', 'portfolio', 'news', 'awards', 'lessons', 'calendar'],
       market: ['stocks'],
       portfolio: ['portfolio', 'orders', 'short'],
-      leaderboard: ['ranks', 'economy'],
+      leaderboard: ['ranks'],
+      economy: ['economy'],
       watchlist: ['stocks', 'watchlist'],
       history: ['history', 'reasons'],
       news: ['news', 'calendar'],
-      awards: ['lessons', 'awards'],
+      learn: ['lessons'],
+      challenges: ['awards'],
+      badges: ['awards'],
+      words: [],
       bank: ['bank', 'portfolio'],
       shop: ['shop'],
       admin: ['stocks', 'news']
@@ -242,11 +301,24 @@ createApp({
     };
 
     // ---------- sign in ----------
-    const auth = reactive({ register: false, username: '', email: '', password: '', show: false, error: '', busy: false });
+    const auth = reactive({ register: false, username: '', email: '', password: '', show: false, error: '', fields: {}, busy: false });
     const authError = ref(null);
+    const switchAuth = () => Object.assign(auth, { register: !auth.register, error: '', fields: {} });
+    // A problem with one field is shown beside it, and the keyboard goes there
+    const showFields = (fields) => {
+      auth.fields = fields;
+      nextTick(() => document.querySelector('.auth [aria-invalid="true"]')?.focus());
+    };
     const submitAuth = async () => {
-      auth.busy = true;
       auth.error = '';
+      const missing = {};
+      if (auth.register && !auth.username.trim()) missing.username = 'Choose a username.';
+      if (!auth.email.trim()) missing.email = 'Enter your email address.';
+      if (!auth.password) missing.password = 'Enter a password.';
+      else if (auth.register && auth.password.length < 8) missing.password = 'Use at least 8 characters.';
+      if (Object.keys(missing).length) return showFields(missing);
+      auth.fields = {};
+      auth.busy = true;
       try {
         const body = { email: auth.email, password: auth.password };
         if (auth.register) body.username = auth.username;
@@ -257,6 +329,9 @@ createApp({
         Object.assign(auth, { password: '', show: false });
         refresh();
       } catch (error) {
+        const field = [['username', /^Username/], ['email', /^Email|email address/], ['password', /^Password/]]
+          .find(([, pattern]) => pattern.test(error.message))?.[0];
+        if (field) return showFields({ [field]: error.message });
         auth.error = error.message;
         nextTick(() => authError.value?.focus());
       } finally {
@@ -283,6 +358,16 @@ createApp({
     const shownCount = ref(60);
     watch(() => [filters.search, filters.sector, filters.sort], () => { shownCount.value = 60; });
     const sectorOptions = computed(() => [...new Set(Object.values(quotes).map((s) => s.sector))].sort());
+
+    // How the whole market is doing today, and each sector: what one company's move is measured against
+    const meanChange = (list) => (list.length ? list.reduce((sum, s) => sum + (s.changePercent || 0), 0) / list.length : 0);
+    const breadth = computed(() => {
+      const all = Object.values(quotes);
+      return { up: all.filter((s) => s.changePercent > 0).length, down: all.filter((s) => s.changePercent < 0).length, count: all.length, average: meanChange(all) };
+    });
+    const sectorMoves = computed(() => sectorOptions.value
+      .map((name) => ({ name, change: meanChange(Object.values(quotes).filter((s) => s.sector === name)) }))
+      .sort((a, b) => b.change - a.change));
 
     const loadStocks = () => run('stocks', async () => {
       const data = await api('/stocks?limit=600');
@@ -330,24 +415,15 @@ createApp({
       return { ...item, currentPrice: price, value, pnl, pnlPercent: item.putUp ? (pnl / item.putUp) * 100 : 0 };
     }));
 
-    const short = reactive({ data: null, symbol: '', quantity: null, accept: false });
+    const short = reactive({ data: null, accept: false, covering: null });
     const loadShorts = () => run('short', async () => { short.data = await api('/short'); });
-    const shortSale = computed(() => {
-      const price = quotes[short.symbol]?.price;
-      if (!price || !(short.quantity > 0)) return null;
-      const amount = price * short.quantity;
-      return { amount, putUp: (amount * (short.data?.marginPercent || 0)) / 100 };
-    });
     const sendShort = (path, body, done) => run('shortOrder', async () => {
       const data = await api('/short/' + path, { method: 'POST', body: { ...body, requestId: newRequestId() } });
       user.value.balance = data.balance;
+      short.covering = null;
       done(data.transaction);
       await refreshAfterTrade();
       loadShorts();
-    });
-    const openShort = () => sendShort('open', { symbol: short.symbol, quantity: short.quantity, acceptRisk: short.accept }, (t) => {
-      Object.assign(short, { quantity: null, accept: false });
-      toast(`Sold ${t.quantity} ${t.symbol} short at ${money(t.price)}`);
     });
     const coverShort = (symbol) => sendShort('cover', { symbol }, (t) => {
       toast(`Bought back ${t.symbol}: ${signedMoney(t.realizedPnl)}`);
@@ -374,7 +450,7 @@ createApp({
       };
     });
 
-    const PALETTE = ['#ffc247', '#5ee6a0', '#6cc4d6', '#ff9d6b', '#c9d86a', '#e6a1b8', '#7d8c84'];
+    const PALETTE = [1, 2, 3, 4, 5, 6, 7].map((n) => `var(--part-${n})`);
     const allocation = computed(() => {
       if (!totals.value) return [];
       const { cash, savings, locked } = totals.value;
@@ -400,6 +476,15 @@ createApp({
       if (Math.abs(ahead) < 0.1) return 'About the same as doing nothing so far.';
       return ahead > 0 ? 'You are ahead of doing nothing.' : 'Doing nothing would have done better so far.';
     });
+
+    // The gap to the market, in percentage points: the score that matters
+    const versus = computed(() => {
+      const c = portfolio.value?.comparison;
+      if (!c || (!holdings.value.length && !shorts.value.length && !totals.value?.pnl)) return null;
+      const gap = c.yourPercent - c.marketPercent;
+      return { ...c, gap: Math.abs(gap) < 0.1 ? 0 : gap };
+    });
+    const heldValues = computed(() => Object.fromEntries(holdings.value.map((p) => [p.symbol, p.currentValue])));
 
     const confirmReset = ref(false);
     const resetAccount = () => run('reset', async () => {
@@ -482,6 +567,16 @@ createApp({
     // ---------- leaderboard, awards, news ----------
     const ranks = reactive({ period: 'all', entries: [], players: 0, mine: null });
     const allRanks = ref(false);
+    // The top ten, then the player with those just above and below
+    const rankRows = computed(() => {
+      const { entries, mine } = ranks;
+      if (allRanks.value) return entries;
+      const top = entries.slice(0, 10);
+      if (!mine || mine.rank <= 10) return top;
+      const at = entries.findIndex((e) => e.userId === mine.userId);
+      const near = at < 0 ? [mine] : entries.slice(Math.max(10, at - 2), at + 3);
+      return [...top, ...(near[0].rank > 11 ? [{ gap: true, userId: 'gap' }] : []), ...near];
+    });
     const economy = ref(null);
     const centralRate = ref(null);
     const loadEconomy = () => run('economy', async () => {
@@ -502,7 +597,6 @@ createApp({
     });
 
     const awards = ref([]);
-    const awardsTab = ref('lessons');
     const lessons = reactive({ data: null, result: null, busy: false });
     const loadLessons = () => run('lessons', async () => { lessons.data = await api('/lessons'); });
     const answerLesson = async (choice) => {
@@ -516,8 +610,14 @@ createApp({
         lessons.busy = false;
       }
     };
-    const earnedCount = computed(() => awards.value.filter((a) => a.earnedAt).length);
     const challenges = ref(null);
+    // Where each weekly challenge is done
+    const CHALLENGE_PLACES = {
+      'plan-exit': ['Open holdings', 'portfolio'], 'three-sectors': ['See sectors', 'market'], patience: ['Open holdings', 'portfolio'],
+      'name-price': ['Find a company', 'market'], 'rainy-day': ['Compare banks', 'bank'], homework: ['Find companies', 'market'],
+      income: ['See who pays', 'market'], 'no-big-bet': ['Check your balance', 'portfolio'], 'sit-still': ['Open holdings', 'portfolio']
+    };
+    const BADGE_ICONS = { 'first-trade': 'market', 'active-trader': 'bolt', diversified: 'spread', explorer: 'compass', winner: 'coin', 'in-profit': 'ranks', 'ten-percent': 'trophy' };
     const loadAwards = (announce = false) => run('awards', async () => {
       const before = new Set(awards.value.filter((a) => a.earnedAt).map((a) => a.id));
       const known = awards.value.length > 0;
@@ -531,14 +631,14 @@ createApp({
       }
       if (announce && known) {
         for (const a of awards.value) {
-          if (a.earnedAt && !before.has(a.id)) toast(`${a.icon} Award earned: ${a.title}`, 'success');
+          if (a.earnedAt && !before.has(a.id)) toast(`Badge earned: ${a.title}`, 'success');
         }
       }
     });
 
     const news = ref([]);
     // ---------- banks: saving and borrowing ----------
-    const bank = reactive({ banks: [], limits: null, mine: null, chosen: '', save: null, borrow: null, pledge: '', quantity: null, repay: null, problem: '', busy: false });
+    const bank = reactive({ banks: [], limits: null, mine: null, chosen: '', save: null, borrow: null, pledge: '', quantity: null, repay: null, problems: {}, busy: false });
     const loadBank = () => run('bank', async () => {
       const [list, mine] = await Promise.all([api('/bank'), api('/bank/me'), loadPortfolio()]);
       Object.assign(bank, { banks: list.banks, limits: list.loanLimits, mine });
@@ -546,16 +646,33 @@ createApp({
     });
     const bankName = (id) => bank.banks.find((b) => b.id === id)?.name || id;
     const savedAt = (id) => bank.mine?.savings.find((s) => s.bank === id)?.amount || 0;
-    const bankAction = async (action, body) => {
+    const chosenBank = computed(() => bank.banks.find((b) => b.id === bank.chosen) || null);
+    const bestRates = computed(() => ({
+      deposit: Math.max(...bank.banks.map((b) => b.depositRate)), loan: Math.min(...bank.banks.map((b) => b.loanRate))
+    }));
+    // What the pledged shares would support, and how far they can fall before the bank steps in
+    const loanPlan = computed(() => {
+      const price = quotes[bank.pledge]?.price;
+      if (!price || !(bank.quantity > 0) || !chosenBank.value || !bank.limits) return null;
+      const value = price * bank.quantity;
+      const danger = bank.borrow > 0 ? bank.borrow / (bank.quantity * (bank.limits.warnAtPercent / 100)) : 0;
+      return {
+        value, most: Math.min((value * chosenBank.value.lendsUpToPercent) / 100, bank.limits.max),
+        danger, fall: danger ? (1 - danger / price) * 100 : 0,
+        yearly: ((bank.borrow || 0) * chosenBank.value.loanRate) / 100
+      };
+    });
+    // Each form keeps its own problem, shown beside its button
+    const bankAction = async (form, action, body) => {
       bank.busy = true;
-      bank.problem = '';
+      bank.problems = {};
       try {
         bank.mine = await api('/bank/' + action, { method: 'POST', body });
         Object.assign(bank, { save: null, borrow: null, quantity: null, repay: null });
+        toast({ deposit: 'Saved', withdraw: 'Back in your cash', borrow: 'Borrowed. It is in your cash', repay: 'Repaid' }[action], 'success');
         await loadBank();
       } catch (error) {
-        bank.problem = error.message;
-        report(error); // The line above the forms can be off screen
+        if (!error.silent) bank.problems = { [form]: error.message };
       } finally { bank.busy = false; }
     };
 
@@ -589,17 +706,42 @@ createApp({
       } catch (error) { report(error); } finally { shop.busy = false; }
     };
     const loadNews = () => run('news', async () => { news.value = await api('/market/news'); });
+    const newsDays = computed(() => {
+      const name = (date) => date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+      const today = name(new Date());
+      const days = [];
+      for (const event of news.value) {
+        const label = name(new Date(event.startTime));
+        if (days.at(-1)?.label !== label) days.push({ label, today: label === today, items: [] });
+        days.at(-1).items.push(event);
+      }
+      return days;
+    });
     const isRunning = (event) => event.active && new Date(event.endTime) > new Date();
 
     // ---------- the floor ----------
-    // `open` matters only on phones, where the company's panel is a sheet over the map
-    const stage = reactive({ symbol: null, history: [], busy: false, open: false, loading: false, problem: '' });
+    // `open` matters only on narrow screens, where the company's panel is a sheet over the map
+    const stage = reactive({ symbol: null, history: [], reason: '', busy: false, open: false, loading: false, problem: '' });
     const stageClose = ref(null);
+    const stagePanel = ref(null);
+    const tradeBar = ref(null);
     const openStage = async () => {
-      if (!window.matchMedia('(max-width: 800px)').matches) return;
+      if (!window.matchMedia(SHEET).matches) return stagePanel.value?.scrollIntoView({ block: 'nearest' });
       stage.open = true;
       await nextTick();
       stageClose.value?.focus({ preventScroll: true });
+    };
+    // The sheet keeps the keyboard until it is closed, then hands it back
+    watch(() => stage.open, (open) => {
+      if (!open && stagePanel.value?.contains(document.activeElement)) nextTick(() => tradeBar.value?.focus({ preventScroll: true }));
+    });
+    const keepInside = (event) => {
+      if (!stage.open || event.key !== 'Tab') return;
+      const stops = [...event.currentTarget.querySelectorAll('button:not(:disabled), select, a[href]')].filter((e) => e.offsetParent);
+      const edge = event.shiftKey ? stops[0] : stops.at(-1);
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
     };
     const wave = ref(null);
     const stagePrices = computed(() => stage.history.map((p) => p.price));
@@ -694,15 +836,17 @@ createApp({
       if (stage.busy) return;
       stage.busy = true;
       const requestId = newRequestId();
+      const { reason } = stage;
       const price = quotes[symbol]?.price;
       const { total } = orderValue(quotes[symbol], side, quantity);
       const worstTotal = worstFor(side, total);
       try {
-        await sendOrder({ side, symbol, quantity, requestId, worstTotal });
+        await sendOrder({ side, symbol, quantity, requestId, worstTotal, reason });
+        stage.reason = '';
       } catch (error) {
         // After a lost reply or a server fault, offer a retry that cannot trade twice
         if (!error.silent && !(error.status < 500)) {
-          openTrade(symbol, side, { quantity, review: { price, total, worstTotal, requestId }, error: error.message });
+          openTrade(symbol, side, { quantity, review: { price, total, worstTotal, requestId }, reason, error: error.message });
         } else {
           report(error);
         }
@@ -726,7 +870,8 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', by: 'shares', amount: null, quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, loading: false, problem: '' });
+    // `step` matters only on narrow screens: the company's facts come first, then the order
+    const trade = reactive({ symbol: null, step: 'company', reason: '', dividend: null, results: null, side: 'buy', by: 'shares', amount: null, quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, loading: false, problem: '' });
     // days is 0 for the last half hour, which follows live prices
     const chartPoints = computed(() => (trade.days
       ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
@@ -765,11 +910,50 @@ createApp({
       trade.quantity = maxQuantity.value;
       if (trade.by === 'amount') trade.amount = round(estimate.value.total);
     };
+    // A part of the cash, or of the shares held
+    const usePart = (part) => {
+      if (part === 1) return useMax();
+      if (trade.side === 'sell') trade.quantity = Math.max(0.001, Math.floor(held.value * part * 1000 + 1e-6) / 1000);
+      else trade.quantity = Math.min(maxQuantity.value, sharesFor(selected.value, 'buy', portfolio.value.balance * part));
+      if (trade.by === 'amount') trade.amount = round(estimate.value.total);
+    };
+    // How far this price usually goes in a day, in percent, from about three months of closes
+    const usualDay = computed(() => {
+      const closes = trade.daily.slice(-64).map((d) => d.close).filter((c) => c > 0);
+      if (closes.length < 10) return 0;
+      return (closes.slice(1).reduce((sum, c, i) => sum + Math.abs(c / closes[i] - 1), 0) / (closes.length - 1)) * 100;
+    });
+    // What an order to buy puts at stake
+    const risk = computed(() => {
+      const { total, priceAfter } = estimate.value;
+      if (trade.side !== 'buy' || !(total > 0) || !(totals.value?.value > 0)) return null;
+      const back = orderValue({ ...selected.value, price: priceAfter }, 'sell', trade.quantity).total;
+      return {
+        breakEven: back > 0 ? (total / back - 1) * 100 : 0,
+        swing: (total * usualDay.value) / 100,
+        share: Math.min(100, (((heldValues.value[trade.symbol] || 0) + total) / totals.value.value) * 100)
+      };
+    });
+    // What a short sale brings in, what it locks, and what it makes or loses at other prices
+    const shortPlan = computed(() => {
+      if (trade.side !== 'short' || !selected.value || !(trade.quantity > 0)) return null;
+      const sale = orderValue(selected.value, 'sell', trade.quantity);
+      const buyBack = (move) => orderValue({ ...selected.value, price: selected.value.price * (1 + move / 100) }, 'buy', trade.quantity).total;
+      return {
+        ...sale, putUp: Math.ceil(sale.total * (short.data?.marginPercent || 0)) / 100,
+        outcomes: [-20, -10, 10, 20].map((move) => ({ move, result: round(sale.total - buyBack(move)) }))
+      };
+    });
     const tradeProblem = computed(() => {
       if (trade.by === 'amount' && trade.kind === 'market' && !isShares(trade.quantity)) return 'Enter an amount of money large enough for 0.001 of a share.';
       if (!isShares(trade.quantity)) return 'Enter an amount of shares from 0.001, with up to three decimals.';
       if (!portfolio.value) return '';
       if (selected.value?.halted) return 'This price reached today\'s limit, so trading stops until tomorrow.';
+      if (trade.side === 'short') {
+        if (held.value) return `Sell your ${trade.symbol} shares before selling it short.`;
+        if (selected.value?.status === 'distressed') return 'Shares of a company in trouble cannot be borrowed.';
+        return shortPlan.value?.putUp > portfolio.value.balance ? `You need ${money(shortPlan.value.putUp)} in cash to put up for this.` : '';
+      }
       if (trade.side === 'sell') return trade.quantity > held.value ? `You hold ${held.value} shares.` : '';
       if (estimate.value.total > portfolio.value.balance) return 'Not enough cash for this order.';
       const limit = portfolio.value.positionLimit;
@@ -779,12 +963,14 @@ createApp({
       return '';
     });
     watch(() => [trade.side, trade.quantity, trade.kind, trade.target], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
-    watch(() => trade.side, (side) => { if (side === 'buy' && trade.kind === 'stop') trade.kind = 'market'; });
+    // The same list for both sides, but a stop-loss only sells, and a short sale is only made now
+    watch(() => trade.side, (side) => { if (side === 'short' || (side === 'buy' && trade.kind === 'stop')) trade.kind = 'market'; });
     // A number typed for buying means nothing for selling
     const chooseSide = (side) => {
       if (trade.side === side) return;
       trade.side = side;
       trade.by = side === 'buy' ? 'amount' : 'shares';
+      short.accept = false;
       trade.quantity = startingShares(trade.symbol, side);
       if (side === 'buy') trade.amount = round(orderValue(quotes[trade.symbol], side, trade.quantity).total);
     };
@@ -810,6 +996,11 @@ createApp({
       const gross = quantity * (Number(trade.target) || 0);
       const fee = gross * market.costs.feeRate;
       return { fee, total: trade.side === 'buy' ? gross + fee : Math.max(0, gross - fee) };
+    });
+    // What a stop-loss would leave, against what those shares cost
+    const stopResult = computed(() => {
+      const item = holdings.value.find((p) => p.symbol === trade.symbol);
+      return trade.kind === 'stop' && item ? round(orderEstimate.value.total - (item.invested * trade.quantity) / item.quantity) : null;
     });
     const reviewPlaced = () => {
       trade.review = { placed: true };
@@ -841,18 +1032,33 @@ createApp({
       return price <= spend ? 1 : Math.max(0.001, Math.floor((spend / price) * 1000) / 1000);
     };
 
-    const openTrade = async (symbol, side = 'buy', retry = null) => {
+    // Without a side it opens on the company's facts; with one, on the order
+    const openTrade = async (symbol, wanted = null, retry = null) => {
+      const side = wanted || 'buy';
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
       const quantity = retry?.quantity || startingShares(symbol, side);
       const by = side === 'buy' && !retry ? 'amount' : 'shares';
       const amount = by === 'amount' ? round(orderValue(quotes[symbol], side, quantity).total) : null;
-      Object.assign(trade, { symbol, side, by, amount, quantity, review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, reason: '', dividend: null, results: null });
+      Object.assign(trade, { symbol, step: wanted ? 'order' : 'company', side, by, amount, quantity, review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, reason: '', dividend: null, results: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
-      if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
+      if (retry) Object.assign(trade, { review: retry.review, reason: retry.reason || '', error: retry.error, unsure: true });
       if (!dialog.value.open) dialog.value.showModal();
       loadPortfolio();
+      loadShorts();
       loadTrade();
+    };
+    const orderBox = ref(null);
+    const startOrder = (side) => {
+      chooseSide(side);
+      trade.step = 'order';
+      nextTick(() => orderBox.value?.focus());
+    };
+    const planExit = async () => {
+      const symbol = holdings.value[0]?.symbol;
+      if (!symbol) return go('market');
+      await openTrade(symbol, 'sell');
+      trade.kind = 'stop';
     };
     const loadTrade = async () => {
       const { symbol } = trade;
@@ -885,14 +1091,36 @@ createApp({
     const calendar = ref([]);
     const loadCalendar = () => run('calendar', async () => { calendar.value = (await api('/market/calendar')).calendar; });
     const allResults = ref(false);
-    const shortThis = () => {
-      short.symbol = trade.symbol;
-      closeTrade();
-      go('portfolio');
-      // The section is far down the page
-      setTimeout(() => document.getElementById('short')?.scrollIntoView({ block: 'start' }), 150);
+    const reviewShort = () => {
+      trade.review = { price: selected.value.price, requestId: newRequestId() };
+      trade.unsure = false;
+      trade.error = '';
+      nextTick(() => reviewBox.value?.focus());
     };
-    const newsNote = (event) => Learn.newsNote(event, market.mode, holdings.value);
+    const confirmShort = async () => {
+      if (trade.busy || !trade.review || !short.accept) return;
+      trade.busy = true;
+      trade.error = '';
+      const { symbol, quantity, review } = trade;
+      const { putUp } = shortPlan.value;
+      try {
+        const data = await api('/short/open', { method: 'POST', body: { symbol, quantity, acceptRisk: true, requestId: review.requestId } });
+        user.value.balance = data.balance;
+        short.accept = false;
+        if (trade.review === review) closeTrade();
+        await refreshAfterTrade();
+        loadShorts();
+        note.value = Learn.shortNote({ transaction: data.transaction, putUp, feePercent: short.data?.feePercent, money });
+      } catch (error) {
+        if (!error.silent) trade.error = error.message;
+        // As for other orders: the id is kept only when the sale may have gone through
+        if (error.status < 500) trade.review = null;
+        else trade.unsure = true;
+      } finally {
+        trade.busy = false;
+      }
+    };
+    const newsMoves = (event) => Learn.newsMoves(event, market.mode, holdings.value);
     // The largest holding, as a share of everything the player has
     const concentration = computed(() => {
       const top = holdings.value[0];
@@ -944,31 +1172,83 @@ createApp({
       }
     };
 
-    // ---------- navigation ----------
-    const views = computed(() => VIEWS.filter((v) => !v.admin || user.value?.role === 'admin'));
-
-    // The menu takes the keyboard when it opens and hands it back when it closes
-    const moreButton = ref(null);
-    const menuSheet = ref(null);
-    watch(menuOpen, (open) => {
-      if (open) nextTick(() => menuSheet.value?.querySelector('button')?.focus());
-      // Runs before the menu is taken away, while it still holds the focus
-      else if (menuSheet.value?.contains(document.activeElement)) moreButton.value?.focus();
+    // ---------- what to do next ----------
+    // A new player's first day, learned by doing it. Kept on this device.
+    const FIRST_DAY = [
+      { id: 'buy', title: 'Make your first trade', text: 'Pick a company on the map, hold Buy, and let go when the amount looks right.', action: 'Show me', run: () => showBuy() },
+      { id: 'lesson', title: 'Answer your first lesson', text: 'One question a day. A right answer pays you.', action: 'Open it', run: () => go('learn') },
+      { id: 'spread', title: 'Own a company in a second sector', text: 'Then one bad story can only hurt part of your money.', action: 'See sectors', run: () => go('market') },
+      { id: 'stop', title: 'Decide your way out', text: 'Set a stop-loss: the price at which you would rather sell than hope.', action: 'Set one', run: () => planExit() },
+      { id: 'call', title: 'Call the next minute', text: 'Draw where a price goes next, and see how hard short-term guessing is.', action: 'Try it', run: () => openStage() }
+    ];
+    const showBuy = async () => {
+      await openStage();
+      if (!stage.open) document.querySelector('.hold.buy')?.focus();
+    };
+    const firstDay = reactive({ done: [], hidden: false });
+    const firstDayKey = () => `first-day:${user.value?.id}`;
+    const saveFirstDay = () => { try { localStorage.setItem(firstDayKey(), JSON.stringify(firstDay)); } catch { /* Worked out again next visit */ } };
+    watch(() => user.value?.id, (id) => {
+      Object.assign(firstDay, { done: [], hidden: false });
+      if (!id) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(firstDayKey()));
+        if (Array.isArray(saved?.done)) Object.assign(firstDay, { done: saved.done, hidden: Boolean(saved.hidden) });
+      } catch { /* A damaged or blocked store starts again from nothing */ }
     });
-    watch(() => [user.value?.username, view.value], () => {
-      document.title = user.value ? `${VIEWS.find((v) => v.id === view.value)?.label} · Stock Sim` : 'Sign in · Stock Sim';
-    }, { immediate: true });
-    const viewLabel = computed(() => VIEWS.find((v) => v.id === view.value)?.label);
+    const met = computed(() => [
+      (holdings.value.length || awards.value.some((a) => a.id === 'first-trade' && a.earnedAt)) && 'buy',
+      (lessons.data?.done || lessons.data?.locked === 'tomorrow') && 'lesson',
+      new Set(holdings.value.map((p) => p.sector || quotes[p.symbol]?.sector)).size > 1 && 'spread',
+      [...orders.open, ...orders.closed].some((o) => o.type === 'stop') && 'stop',
+      (predictions.tally.count || Object.keys(predictions.calls).length) && 'call'
+    ].filter(Boolean));
+    watch(met, (ids) => {
+      if (!user.value || ids.every((id) => firstDay.done.includes(id))) return;
+      firstDay.done = [...new Set([...firstDay.done, ...ids])];
+      saveFirstDay();
+    });
+    const hideFirstDay = () => { firstDay.hidden = true; saveFirstDay(); };
+    const learning = computed(() => !firstDay.hidden && firstDay.done.length < FIRST_DAY.length);
 
-    // ---------- first-time walkthrough ----------
-    const guide = reactive({ step: 0 });
+    // After that, what deserves a look today, the most pressing first
+    const agenda = computed(() => {
+      const items = [];
+      const add = (id, icon, title, text, action, run) => items.push({ id, icon, title, text, action, run });
+      if (totals.value?.debt > 0) add('debt', 'alert', `You owe a bank ${money(totals.value.debt)}`, 'Interest is added every day, whatever your shares do.', 'Open banks', () => go('bank'));
+      if (lessons.data?.lesson) add('lesson', 'learn', 'Today\'s lesson is waiting', `${lessons.data.lesson.question} A right answer pays ${money(lessons.data.pay)}.`, 'Answer', () => go('learn'));
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+      const due = calendar.value.find((c) => c.date <= soon && heldValues.value[c.symbol]);
+      if (due) add('results', 'clock', `${due.symbol} reports results ${day(due.date)}`, 'You own it. The price will move on the surprise, and nobody knows which way.', 'Look', () => openTrade(due.symbol));
+      if (concentration.value?.share >= 40) {
+        add('spread', 'scale', `${concentration.value.symbol} is ${concentration.value.share.toFixed(0)}% of your money`, `If it fell 10%, you would lose about ${(concentration.value.share / 10).toFixed(1)}% of everything.`, 'Review', () => go('portfolio'));
+      }
+      const goal = challenges.value?.challenges.find((c) => !c.done);
+      if (goal) add('challenge', 'target', `This week: ${goal.title}`, `${goal.description}. ${goal.progress} of ${goal.goal} so far.`, 'See it', () => go('challenges'));
+      return items;
+    });
+    const nextStep = computed(() => {
+      if (!portfolio.value) return null;
+      return learning.value ? FIRST_DAY.find((s) => !firstDay.done.includes(s.id)) : agenda.value[0] || null;
+    });
+
+    // ---------- navigation ----------
+    const extras = computed(() => EXTRAS.filter((p) => !p.admin || user.value?.role === 'admin'));
+    const place = computed(() => [...PLACES, ...EXTRAS].find((p) => p.sections.some((s) => s.id === view.value)));
+    const viewLabel = computed(() => place.value.sections.find((s) => s.id === view.value).label);
+    const accountDialog = ref(null);
+    const openAccount = () => accountDialog.value?.showModal();
+    watch(() => [user.value?.username, view.value], () => {
+      document.title = `${user.value ? viewLabel.value : 'Sign in'} · Stock Sim`;
+    }, { immediate: true });
+
+    // ---------- welcome, also under "How to play" ----------
     const guideDialog = ref(null);
     const guideKey = () => `floor-guide:${user.value?.id || user.value?._id}`;
     // Remembered in memory too, for browsers that block storage
     const guided = new Set();
     const showGuide = () => {
-      menuOpen.value = false;
-      guide.step = 0;
+      accountDialog.value?.close();
       if (guideDialog.value && !guideDialog.value.open) guideDialog.value.showModal();
     };
     const endGuide = () => {
@@ -984,14 +1264,17 @@ createApp({
       if (user.value && view.value === 'dashboard' && !seenGuide()) showGuide();
     }, { flush: 'post' });
     const loaders = {
-      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); loadLessons(); },
+      dashboard: () => { loadPortfolio(); loadNews(); loadAwards(); loadStage(); loadLessons(); loadCalendar(); },
       market: loadStocks,
       portfolio: () => { loadPortfolio(); loadOrders(); loadShorts(); },
-      leaderboard: () => { loadRanks(); loadEconomy(); },
+      leaderboard: () => loadRanks(),
+      economy: loadEconomy,
       watchlist: loadWatchlist,
       history: () => { loadHistory(); loadReasons(); },
       news: () => { loadNews(); loadCalendar(); },
-      awards: () => { lessons.result = null; loadAwards(); loadLessons(); },
+      learn: () => { lessons.result = null; loadLessons(); },
+      challenges: () => loadAwards(),
+      badges: () => loadAwards(),
       bank: loadBank,
       shop: loadShop,
       admin: loadNews
@@ -1011,28 +1294,29 @@ createApp({
       refreshView();
     };
     const readHash = () => {
-      const id = location.hash.slice(1);
-      view.value = views.value.some((v) => v.id === id) ? id : 'dashboard';
+      const hash = location.hash.slice(1);
+      const id = OLD_ADDRESSES[hash] || hash;
+      view.value = [...PLACES, ...extras.value].some((p) => p.sections.some((s) => s.id === id)) ? id : 'dashboard';
     };
     const go = (id) => {
-      menuOpen.value = false;
+      accountDialog.value?.close();
       if (location.hash === '#' + id) refreshView();
       else location.hash = id;
     };
+    const content = ref(null);
     window.addEventListener('hashchange', () => {
       readHash();
-      menuOpen.value = false;
       stage.open = false;
       note.value = null;
       refreshView();
       window.scrollTo(0, 0);
+      // When what was pressed has gone with the old screen, the keyboard goes on from the new one
+      nextTick(() => { if (document.activeElement === document.body) content.value?.focus({ preventScroll: true }); });
     });
 
     window.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        menuOpen.value = false;
-        stage.open = false;
-      }
+      // A dialog open above the sheet closes first
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) stage.open = false;
     });
 
     onMounted(async () => {
@@ -1085,25 +1369,28 @@ createApp({
         }
       }
       booting.value = false;
+      // The map beside the sign-in form
+      if (!user.value) loadStocks();
     });
 
     return {
-      token, user, booting, view, views, go, menuOpen, connected, market, loading, errors, failed, retry, toasts,
-      auth, authError, submitAuth, logout, moreButton, menuSheet, viewLabel, suggested,
-      setAmount, orderBy, useMax, orderEstimate, reviewPlaced, chooseSide,
-      filters, stockList, shownCount, sectorOptions, quotes,
-      stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, holdMin, buyCost, sellCost, focus, loadStage, economy, centralRate,
+      user, booting, view, PLACES, extras, place, viewLabel, go, content, accountDialog, openAccount, connected, market, loading, errors, failed, retry, toasts,
+      auth, authError, submitAuth, switchAuth, logout, suggested,
+      FIRST_DAY, firstDay, hideFirstDay, learning, agenda, nextStep, versus, heldValues,
+      setAmount, orderBy, usePart, usualDay, risk, orderEstimate, stopResult, reviewPlaced, chooseSide, orderBox, startOrder,
+      filters, stockList, shownCount, sectorOptions, breadth, sectorMoves, quotes,
+      stage, stagePanel, tradeBar, keepInside, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, holdMin, buyCost, sellCost, focus, loadStage, economy, centralRate,
       predictions, prediction, onPredict, lean, holdOrder,
-      stageClose, openStage, guide, guideDialog, showGuide, endGuide,
-      portfolio, holdings, shorts, short, shortSale, openShort, coverShort, totals, allocation, owed, verdict, confirmReset, resetAccount,
+      stageClose, openStage, guideDialog, showGuide, endGuide,
+      portfolio, holdings, shorts, short, shortPlan, reviewShort, confirmShort, coverShort, totals, allocation, owed, verdict, confirmReset, resetAccount,
       watched, watchSymbols, watchSearch, watchMatches, addWatch, toggleWatch,
-      history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction,
-      ranks, loadRanks, allRanks, awards, awardsTab, earnedCount, challenges, lessons, answerLesson, news, isRunning,
+      history, loadHistory, clearHistoryFilters, reasons, REASONS, shop, buyCredits, testPay, bank, bankName, savedAt, bankAction, chosenBank, bestRates, loanPlan,
+      ranks, loadRanks, allRanks, rankRows, awards, challenges, CHALLENGE_PLACES, BADGE_ICONS, lessons, answerLesson, WORDS: Learn.WORDS, news, newsDays, isRunning,
       eventForm, createEvent, endEvent,
       trade, dialog, reviewBox, selected, held, maxQuantity, estimate, tradeProblem, openTrade, loadTrade, closeTrade, tradeClosed, reviewOrder, confirmOrder,
-      note, newsNote, calendar, allResults, shortThis, concentration, chartPoints, roundTripPercent,
+      note, newsMoves, calendar, allResults, concentration, chartPoints, roundTripPercent,
       orders, orderText, cancelOrder, orderProblem, placeOrder,
-      money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when
+      money, realMoney, currency: Currency.state, chooseCurrency: Currency.choose, localize: Currency.localize, signedMoney, signedPercent, trend, arrow, when, day, clock
     };
   }
 }).mount('#app');
