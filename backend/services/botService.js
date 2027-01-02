@@ -39,12 +39,14 @@ const DAY_MS = 24 * HOUR_MS;
 
 // How each kind trades. It looks at the market `looks` times a day on average, at random
 // moments (more often while it holds nothing), and places at most one order each time. It buys companies it `wants` until it has
-// `companies` of them, and sells what it `drops`. See `survey` for what it knows of a company.
+// `companies` of them, and sells what it `drops`, or what has gained more than `takes` on
+// what it paid. One that holds all the companies it means to now and then (`swaps`, a chance on
+// each look) sells its weakest, to make room for another. See `survey` for what it knows of a company.
 // `name` and `lesson` are for the news when one goes bust.
 const STYLES = {
   // Follows prices that have been rising for days, with a stop-loss under each holding
   trend: {
-    looks: 20, companies: 5, stops: true,
+    looks: 20, companies: 5, stops: true, takes: 0.12, swaps: 0.05,
     wants: (c) => c.trend > 0.03,
     drops: (c) => c.trend < -0.03,
     name: 'trend follower',
@@ -52,7 +54,7 @@ const STYLES = {
   },
   // Wants a low price for the profit and no bad results, and often waits for a better price
   bargain: {
-    looks: 10, companies: 7, limits: 0.7,
+    looks: 10, companies: 7, limits: 0.7, takes: 0.08, swaps: 0.1,
     wants: (c) => c.dearness < 0.35 && c.surprise > -0.02,
     drops: (c) => c.dearness > 0.8 || c.surprise < -0.1,
     name: 'bargain hunter',
@@ -60,7 +62,7 @@ const STYLES = {
   },
   // Buys sound companies and keeps them, whatever the price does
   holder: {
-    looks: 5, companies: 8,
+    looks: 5, companies: 8, takes: 0.5,
     wants: (c) => c.surprise > -0.02,
     drops: (c) => c.distressed || c.surprise < -0.15,
     name: 'long-term investor',
@@ -68,7 +70,7 @@ const STYLES = {
   },
   // Trades on a whim
   random: {
-    looks: 15, companies: 6, limits: 0.3,
+    looks: 15, companies: 6, limits: 0.3, takes: 0.06, swaps: 0.05,
     wants: () => true,
     drops: (c, random) => random() < 0.01,
     name: 'trader without a plan',
@@ -76,7 +78,7 @@ const STYLES = {
   },
   // Acts on a headline, hours late and sometimes the wrong way
   news: {
-    looks: 25, companies: 5,
+    looks: 25, companies: 5, takes: 0.05, swaps: 0.04,
     wants: (c) => c.news > 0,
     drops: (c) => c.news < 0,
     name: 'news trader',
@@ -272,14 +274,19 @@ const act = async (bot, random = Math.random) => {
   // time, keeps more cash, and gives up sooner on shares that have lost money.
   const caution = Math.max(0, Math.min(1, (1 - worth / BOTS.cash) / (1 - BOTS.bustBelow)));
   const keep = worth * (BOTS.keepCash + caution * (BOTS.keepCashWorried - BOTS.keepCash));
-  const hurts = ({ symbol }) => values.get(symbol)
-    < fromCents(bot.portfolio.find((p) => p.symbol === symbol).cost) * (0.5 + 0.4 * caution);
+  // What a holding would fetch now, as a multiple of what was paid for it
+  const worthOfCost = ({ symbol }) => values.get(symbol) / fromCents(bot.portfolio.find((p) => p.symbol === symbol).cost);
+  const hurts = (c) => worthOfCost(c) < 0.5 + 0.4 * caution;
+  const pays = (c) => worthOfCost(c) > 1 + style.takes;
 
   // One with more companies than it should have sells one at a time, and buys nothing meanwhile
   const tooMany = held.length > style.companies;
-  const dropped = held.filter((c) => hurts(c) || style.drops(c, random));
+  const dropped = held.filter((c) => hurts(c) || pays(c) || style.drops(c, random));
   const unwanted = tooMany ? held.filter((c) => !style.wants(c, random)) : [];
-  const leaving = pick([dropped, unwanted, tooMany ? held : []].find((list) => list.length) || [], random);
+  let leaving = pick([dropped, unwanted, tooMany ? held : []].find((list) => list.length) || [], random);
+  if (!leaving && held.length === style.companies && random() < (style.swaps || 0)) {
+    leaving = held.reduce((weakest, c) => (worthOfCost(c) < worthOfCost(weakest) ? c : weakest));
+  }
 
   try {
     if (bot.bustAt || worth < BOTS.cash * BOTS.bustBelow) return await windUp(bot, held, random);
