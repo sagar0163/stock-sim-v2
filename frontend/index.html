@@ -106,7 +106,7 @@
             <!-- One thing to do next, always -->
             <div v-if="nextStep" class="strip next">
               <span class="tag">{{ learning ? 'Step ' + (firstDay.done.length + 1) + ' of ' + FIRST_DAY.length : 'Next' }}</span>
-              <p><strong>{{ nextStep.title }}.</strong> <span :class="['detail', { keep: nextStep.id === 'buy' }]">{{ nextStep.text }}<template v-if="nextStep.id === 'buy' && suggested && suggested === stage.symbol">&#32;{{ suggested }} is shown to start with because its price has been quiet today and you can afford it. It is not advice to buy it.</template></span></p>
+              <p><strong>{{ nextStep.title }}.</strong> <span :class="['detail', { keep: nextStep.id === 'buy' }]">{{ nextStep.text }}<template v-if="nextStep.id === 'buy' && suggested && suggested === stage.symbol">{{ ' ' + suggested }} is shown first because its price is quiet today and you can afford it. That is not advice to buy it.</template></span></p>
               <button class="btn" @click="nextStep.run()">{{ nextStep.action }}</button>
             </div>
             <div v-else-if="portfolio" class="strip next"><span class="tag">Next</span><p><strong>Nothing needs you today.</strong> Waiting costs nothing, and every trade does.</p></div>
@@ -353,7 +353,7 @@
           <div class="pair">
             <div class="card">
               <h2>Waiting orders</h2>
-              <p v-if="!orders.open.length" class="muted">None. A <term name="limit"></term> waits for a price you choose, and a <term name="stop"></term> caps a loss while you are away. Set one from any company you open.</p>
+              <p v-if="!orders.open.length" class="muted">None. A <term name="limit">limit order</term> waits for a price you choose, and a <term name="stop">stop-loss</term> caps a loss while you are away. Set one from any company you open.</p>
               <div v-for="o in orders.open" :key="o._id" class="line item">
                 <span>{{ orderText(o) }}<small v-if="quotes[o.symbol]" class="muted">now {{ money(quotes[o.symbol].price) }}</small></span>
                 <button class="btn" @click="cancelOrder(o._id)">Cancel</button>
@@ -469,8 +469,8 @@
                 <tbody>
                   <tr v-for="b in bank.banks" :key="b.id" :class="['opens', { me: b.id === bank.chosen }]" @click="bank.chosen = b.id">
                     <td class="c-company"><label class="check"><input v-model="bank.chosen" type="radio" name="bank" :value="b.id" @click.stop><span><strong>{{ b.name }}</strong><small class="muted">{{ b.symbol }}, {{ b.style }}</small></span></label></td>
-                    <td class="c-save"><span class="phone-only muted">Saves </span>{{ b.depositRate }}%<small v-if="b.depositRate === bestRates.deposit" class="gold">highest</small></td>
-                    <td class="c-loan"><span class="phone-only muted">Lends </span>{{ b.loanRate }}%<small v-if="b.loanRate === bestRates.loan" class="gold">lowest</small></td>
+                    <td class="c-save"><span class="phone-only muted">Save </span>{{ b.depositRate }}%<small v-if="b.depositRate === bestRates.deposit" class="gold">highest</small></td>
+                    <td class="c-loan"><span class="phone-only muted">Borrow </span>{{ b.loanRate }}%<small v-if="b.loanRate === bestRates.loan" class="gold">lowest</small></td>
                     <td class="c-most">{{ b.lendsUpToPercent }}%<small class="muted">of your shares</small></td>
                     <td class="c-value">{{ savedAt(b.id) ? money(savedAt(b.id)) : '–' }}</td>
                   </tr>
@@ -608,7 +608,7 @@
                   <template v-else>
                     <td class="c-rank" :class="{ gold: e.rank <= 3 }">{{ e.rank }}</td>
                     <td class="c-company"><strong>{{ e.username }}</strong><small v-if="e.userId === user.id" class="gold">you</small><small v-if="e.resets" class="muted">started again {{ e.resets }}×</small></td>
-                    <td class="c-own">{{ e.holdings }}<span class="phone-only muted"> {{ e.holdings === 1 ? 'company' : 'companies' }}</span></td>
+                    <td class="c-own">{{ e.holdings }}<span class="phone-only muted">{{ e.holdings === 1 ? ' company' : ' companies' }}</span></td>
                     <td class="c-value">{{ money(e.portfolioValue) }}</td>
                     <td class="c-pnl" :class="trend(e.pnl)"><strong>{{ signedPercent(e.pnlPercent) }}</strong></td>
                   </template>
@@ -623,7 +623,7 @@
         <section v-if="view === 'economy'">
           <loading-block v-if="loading.economy && !economy"></loading-block>
           <template v-if="economy">
-            <p class="lead">A trade never makes money. It moves it. <span class="muted">This is where all of it is now. The central bank holds what is not with players, banks or the market maker.</span></p>
+            <p class="lead">A trade never creates money. It only moves it. <span class="muted">This is where all of it is now. The central bank holds what is not with players, banks or the market maker.</span></p>
             <dl class="stats">
               <div><dt>Money in circulation</dt><dd>{{ money(economy.moneyInCirculation) }}</dd></div>
               <div><dt>Money supply grows</dt><dd>{{ economy.growthPercent }}%<small class="muted">a game year</small></dd></div>

@@ -1175,7 +1175,7 @@ createApp({
     // ---------- what to do next ----------
     // A new player's first day, learned by doing it. Kept on this device.
     const FIRST_DAY = [
-      { id: 'buy', title: 'Make your first trade', text: 'Pick a company on the map, hold Buy, and let go when the amount looks right.', action: 'Show me', run: () => showBuy() },
+      { id: 'buy', title: 'Make your first trade', text: 'Pick a company, hold Buy, and let go when the amount looks right.', action: 'Show me', run: () => showBuy() },
       { id: 'lesson', title: 'Answer your first lesson', text: 'One question a day. A right answer pays you.', action: 'Open it', run: () => go('learn') },
       { id: 'spread', title: 'Own a company in a second sector', text: 'Then one bad story can only hurt part of your money.', action: 'See sectors', run: () => go('market') },
       { id: 'stop', title: 'Decide your way out', text: 'Set a stop-loss: the price at which you would rather sell than hope.', action: 'Set one', run: () => planExit() },

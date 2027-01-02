@@ -29,7 +29,7 @@
   }
 }
 @media (max-width: 1199px) { :root { --nav: 88px; } }
-@media (max-width: 699px) { :root { --nav: 0px; --bar: calc(60px + env(safe-area-inset-bottom)); } }
+@media (max-width: 759px) { :root { --nav: 0px; --bar: calc(60px + env(safe-area-inset-bottom)); } }
 
 /* ---------- Basics ---------- */
 * { box-sizing: border-box; }
@@ -189,6 +189,8 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 .list td small { font-family: Geist, Ubuntu, system-ui, sans-serif; }
 .list .c-company small { overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .list .c-watch { width: 52px; padding-inline: 0; }
+.list th { position: relative; }
+.list th .sr { right: 0; }
 .opens { cursor: pointer; }
 .opens:hover { background: var(--surface); }
 .row-open { display: block; width: 100%; min-height: 44px; padding: 0; background: none; border: 0; text-align: left; }
@@ -224,7 +226,7 @@ tr.gap td { height: 32px; text-align: center; }
 .strip .btn { flex: none; }
 .strip.next { border-color: var(--primary); }
 .tag { flex: none; padding: 2px var(--s2); background: var(--primary); color: var(--on-primary); border-radius: 6px; font-size: var(--t-xs); font-weight: 700; }
-.wire { flex-wrap: wrap; gap: 0 var(--s3); }
+.wire { flex-wrap: wrap; align-content: center; gap: 0 var(--s3); }
 .wire:hover { border-color: var(--field); }
 .wire .headline { flex: 1; min-width: 0; font-weight: 600; }
 .wire small { flex-basis: 100%; padding-left: calc(1.25em + var(--s3) + 2px); font-size: var(--t-xs); }
@@ -415,6 +417,8 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
 .toast.error { border-left-color: var(--down); }
 /* After a trade. On wide screens it sits over the map, clear of the company's panel. */
 .note { position: fixed; z-index: 30; left: calc(var(--nav) + 16px); bottom: calc(var(--bar) + 16px); width: min(380px, calc(100vw - 32px)); max-height: 60dvh; overflow-y: auto; padding: var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--primary); border-radius: var(--round); box-shadow: var(--shadow); }
+.note .line { flex-wrap: nowrap; align-items: flex-start; }
+.note .line strong { flex: 1; padding-top: 10px; }
 .note p { margin-top: var(--s2); font-size: var(--t-s); }
 /* Plain-language help */
 .term { background: none; border: 0; padding: 6px 0; margin-block: -6px; font: inherit; color: inherit; text-align: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
@@ -464,8 +468,15 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .company[data-step="order"] .to-facts { display: inline-grid; margin-left: -12px; }
 }
 
+/* Tablets: the columns people compare stay, and the company's panel has the rest */
+@media (min-width: 760px) and (max-width: 999px) {
+  .list th, .list td { padding-inline: var(--s2); }
+  .list td { font-size: var(--t-s); }
+  .list .c-line, .holdings .c-price, .trades .c-price, .trades .c-fee { display: none; }
+}
+
 /* ---------- Phones ---------- */
-@media (max-width: 699px) {
+@media (max-width: 759px) {
   .phone-only { display: inline !important; }
   label.phone-only { display: flex !important; }
   .wide-only { display: none; }
@@ -477,7 +488,7 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .account { background: none; }
   main#content { padding: var(--s4); }
   .page-head { margin-bottom: var(--s4); }
-  .page-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* The menu below says it */
+  .page-head:has(.sections) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* The menu below says it */
   .sections { flex: 1; gap: 0; }
   .sections button { flex: 1; padding: 0 var(--s1); font-size: var(--t-s); }
   .sectors { display: none; }
@@ -498,6 +509,8 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .strip.next p { flex: 1 1 130px; }
   .strip.next .detail { display: none; } /* The list under the map has it */
   .strip.next .detail.keep { display: inline; }
+  .strip.next:has(.keep) p { flex-basis: 100%; order: 1; }
+  .strip.next:has(.keep) .btn { margin-left: auto; }
   .floor-key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stage-foot { flex-wrap: nowrap; }
   .stage-foot .link { flex: none; }
@@ -516,7 +529,8 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .list .c-value { grid-area: value; }
   .list .c-pnl { grid-area: pnl; }
   .list .c-qty { grid-area: qty; text-align: left; }
-  .stocks tr { grid-template: "company line price watch" auto "company line change watch" auto / minmax(0, 1fr) 64px auto 40px; }
+  .stocks tr { grid-template: "company line price watch" auto "company line change watch" auto / minmax(0, 1fr) 64px auto 44px; }
+  .stocks tr { column-gap: var(--s2); }
   .stocks .c-price { display: block; grid-area: price; }
   .stocks .c-change { grid-area: change; font-size: var(--t-s); }
   .stocks .c-line { grid-area: line; }
@@ -530,15 +544,16 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .trades .c-date { grid-area: date; }
   .ranks tr { grid-template: "rank company pnl" auto "rank own value" auto / 36px minmax(0, 1fr) auto; min-height: 56px; }
   .ranks .c-rank { grid-area: rank; font-size: var(--t-l); }
+  .ranks .c-company { overflow: hidden; text-overflow: ellipsis; }
   .ranks .c-company strong, .ranks .c-company small { display: inline; }
   .ranks .c-company small { margin-left: var(--s2); }
   .ranks .c-own { grid-area: own; text-align: left; font-family: inherit; }
   .ranks .c-value { font-size: var(--t-s); color: var(--muted); }
   .ranks tr.me { padding-inline: var(--s2); }
   .ranks tr.gap { display: block; min-height: 0; text-align: center; }
-  .banks tr { grid-template: "company company value" auto "save loan loan" auto / 1fr 1fr auto; padding-inline: var(--s2); }
+  .banks tr { grid-template: "company company value" auto "save loan loan" auto / auto 1fr auto; padding-inline: var(--s2); }
   .banks .c-save { grid-area: save; text-align: left; padding-left: 36px; }
-  .banks .c-loan { grid-area: loan; text-align: left; }
+  .banks .c-loan { grid-area: loan; text-align: left; white-space: normal; }
   .banks td small { display: inline; margin-left: var(--s1); }
   .banks .c-company small { display: block; margin: 0; }
 
@@ -555,6 +570,7 @@ dialog.side { inset: 0 0 auto auto; margin: var(--s2); width: min(320px, calc(10
   .company .columns { flex: 1; }
   .panel-body { padding: var(--s4); }
   .panel-actions { margin-bottom: calc(var(--s4) * -1); padding-bottom: calc(var(--s4) + env(safe-area-inset-bottom)); }
+  .company[data-step="order"] .star { display: none; } /* Room for the name beside the way back */
   .chart svg { height: 150px; }
   .know { grid-template-columns: 1fr 1fr; }
   .entry { grid-template-columns: minmax(0, 1fr); align-content: start; }
