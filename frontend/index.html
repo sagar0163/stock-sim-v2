@@ -395,7 +395,7 @@
           <div class="tabs" role="group" aria-label="Period">
             <button v-for="[id, label] in [['all', 'All time'], ['weekly', 'This week'], ['daily', 'Today']]" :key="id" :class="{ active: ranks.period === id }" :aria-pressed="ranks.period === id" @click="loadRanks(id)">{{ label }}</button>
           </div>
-          <p class="muted">{{ ranks.period === 'all' ? 'Ranked by percentage gained since starting. Money bought in the shop does not count as a gain.' : 'Ranked by percentage gained in the period (UTC).' }}</p>
+          <p class="muted">{{ ranks.period === 'all' ? 'Ranked by percentage gained since starting. Money bought in the shop does not count as a gain.' : 'Ranked by percentage gained in the period (UTC).' }} Players who have not traded yet are listed last.</p>
           <div v-if="ranks.mine" class="card mine">You are <strong>#{{ ranks.mine.rank }}</strong> of {{ ranks.players }} · {{ money(ranks.mine.portfolioValue) }} · <span :class="trend(ranks.mine.pnl)">{{ signedPercent(ranks.mine.pnlPercent) }}</span></div>
           <loading-block v-if="loading.ranks && !ranks.entries.length"></loading-block>
           <div v-if="ranks.entries.length" class="table-wrap card">
@@ -676,7 +676,7 @@
             <template v-if="trade.results">
               <p>Expected profit: <strong>{{ money(trade.results.expectedProfit) }}</strong> a share.</p>
               <p class="muted">The price moves on the surprise: how the profit compares with what was expected. Nobody knows which way it will go.</p>
-              <p class="muted">Price to earnings: <strong>{{ trade.results.priceToEarnings ?? '—' }}</strong> (the price divided by a year's profit a share).</p>
+              <p class="muted">Price to earnings: <strong>{{ trade.results.priceToEarnings ?? '—' }}</strong> (the price divided by a year's profit a share). Usual for this sector: {{ trade.results.usualPriceToEarnings }}. A price far above what is usual tends to drift down over months, and one far below it up, but news and luck can easily outweigh that.</p>
               <div v-for="r in trade.results.past" :key="r.date" class="line">
                 <span>{{ r.date }} · sales {{ money(r.sales) }}, profit {{ money(r.profit) }} <span class="muted">(expected {{ money(r.expected) }})</span></span>
                 <span :class="trend(r.movePercent)">{{ signedPercent(r.movePercent) }}</span>

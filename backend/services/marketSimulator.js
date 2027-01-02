@@ -25,7 +25,7 @@ const LIST_FIELDS = '_id symbol name price previousPrice change changePercent da
 // Quotes fetched per tick in live mode; the free tier allows 60 a minute
 const LIVE_QUOTES_PER_TICK = 4;
 
-const PRICE_FIELDS = ['_id', 'symbol', 'sector', 'price', 'dayOpen', 'dayDate', 'ref', 'k', 'issued', 'makerShares'];
+const PRICE_FIELDS = ['_id', 'symbol', 'sector', 'price', 'dayOpen', 'dayDate', 'ref', 'k', 'issued', 'makerShares', 'results'];
 
 // Standard normal random number (Box-Muller)
 const gaussian = () =>
@@ -153,7 +153,7 @@ class MarketSimulator {
         } else {
           const dayOpen = pricing.openOf(stock, date);
           const mid = pricing.isListed(stock) ? pricing.midOf(stock) : stock.price;
-          const tilt = drift.perTick({ bankStyle: styles.get(stock.symbol), banks: styles.size });
+          const tilt = drift.perTick({ bankStyle: styles.get(stock.symbol), banks: styles.size, stock });
           updates.push(priceUpdate(stock, nextPrice(mid, dayOpen, shockFor(stock.sector), tilt), dayOpen, date));
         }
       }

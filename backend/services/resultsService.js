@@ -23,17 +23,23 @@ const bell = (random) => random() + random() + random() + random() + random() + 
 
 const nextDateOf = (symbol, now) => pricing.dayKey(new Date(((periodOf(symbol, now) + 1) * everyDays() - offsetOf(symbol)) * DAY_MS));
 
+// A year's profit a share: the last four reports, filled up with what is expected
+const yearProfit = ({ expected, past = [] }) => past.slice(-4).reduce((sum, r) => sum + r.profit, 0)
+  + expected * (4 - Math.min(4, past.length));
+// The price to a year's profit that is usual for a sector
+const usualRatio = (sector) => RESULTS.priceToEarnings[sector] ?? RESULTS.usualPriceToEarnings;
+
 // What the company window says about results
 const describe = (stock, now = Date.now()) => {
   const { expected, margin, past = [] } = stock.results || {};
   if (!expected) return null;
-  // A year's profit a share: the last four reports, filled up with what is expected
-  const year = past.slice(-4).reduce((sum, r) => sum + r.profit, 0) + expected * (4 - Math.min(4, past.length));
+  const year = yearProfit(stock.results);
   return {
     nextDate: nextDateOf(stock.symbol, now),
     expectedProfit: expected,
     expectedSales: round(expected / margin),
     priceToEarnings: year > 0 ? Math.round((stock.price / year) * 10) / 10 : null,
+    usualPriceToEarnings: usualRatio(stock.sector),
     past: past.slice(-4).reverse()
   };
 };
@@ -44,7 +50,7 @@ const report = (symbol, period, now, random) => exclusive(() => db.transaction(a
 
   // A company seen for the first time only gets its expectation and starts its count
   if (!stock.results?.expected) {
-    const ratio = RESULTS.priceToEarnings[stock.sector] ?? RESULTS.usualPriceToEarnings;
+    const ratio = usualRatio(stock.sector);
     await Stock.updateById(stock._id, {
       results: {
         period,
@@ -117,4 +123,4 @@ const calendar = async (now = Date.now()) => {
     .sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 };
 
-module.exports = { maybeRun, describe, calendar, periodOf };
+module.exports = { maybeRun, describe, calendar, periodOf, yearProfit, usualRatio };
