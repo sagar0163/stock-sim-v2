@@ -149,6 +149,30 @@ describe('bots', () => {
     assert.equal(await t.Transaction.countDocuments({ userId: _id, type: 'sell' }), 0);
   });
 
+  it('take a gain, and one with all its companies swaps out the weakest', async () => {
+    await bots.ensure();
+    await praise('AAPL');
+    const { _id } = await bot('bot.news1');
+    await executeTrade(_id, { symbol: 'AAPL', side: 'buy', quantity: 60 });
+    const { price } = await t.Stock.findOne({ symbol: 'AAPL' }).lean();
+    await t.setPrice('AAPL', price * 1.2);
+    assert.deepEqual((await look('bot.news1', 1)).map((o) => [o.symbol, o.side]), [['AAPL', 'sell']]);
+
+    await t.resetData();
+    await bots.ensure();
+    const full = (await bot('bot.news1'))._id;
+    const symbols = (await t.Stock.find().lean()).slice(0, bots.STYLES.news.companies);
+    for (const { symbol, price: at } of symbols) {
+      await executeTrade(full, { symbol, side: 'buy', quantity: roundShares(BOTS.minTrade / at) });
+    }
+    const weakest = symbols[2];
+    await t.setPrice(weakest.symbol, weakest.price * 0.9);
+    // The lowest number every time, so the chance of a swap comes up
+    const [placed] = await look('bot.news1', 1, () => 0);
+    assert.deepEqual([placed.symbol, placed.side], [weakest.symbol, 'sell']);
+    await t.assertBalanced();
+  });
+
   it('bots with too many companies sell one at a time', async () => {
     await bots.ensure();
     await spread('bot.trend1');
