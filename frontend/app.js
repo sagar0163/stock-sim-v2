@@ -129,10 +129,10 @@ const VIEWS = [
   { id: 'market', label: 'Market', icon: '↗', primary: true },
   { id: 'portfolio', label: 'Portfolio', icon: '▦', primary: true },
   { id: 'leaderboard', label: 'Ranks', icon: '♛', primary: true },
+  { id: 'awards', label: 'Learn', icon: '✪' },
   { id: 'watchlist', label: 'Watchlist', icon: '★' },
   { id: 'history', label: 'History', icon: '☰' },
   { id: 'news', label: 'News', icon: '✉' },
-  { id: 'awards', label: 'Awards', icon: '✪' },
   { id: 'bank', label: 'Banks', icon: '⌂' },
   { id: 'shop', label: 'Shop', icon: '＄' },
   { id: 'admin', label: 'Admin', icon: '⚙', admin: true }
@@ -243,6 +243,7 @@ createApp({
 
     // ---------- sign in ----------
     const auth = reactive({ register: false, username: '', email: '', password: '', show: false, error: '', busy: false });
+    const authError = ref(null);
     const submitAuth = async () => {
       auth.busy = true;
       auth.error = '';
@@ -257,6 +258,7 @@ createApp({
         refresh();
       } catch (error) {
         auth.error = error.message;
+        nextTick(() => authError.value?.focus());
       } finally {
         auth.busy = false;
       }
@@ -551,7 +553,10 @@ createApp({
         bank.mine = await api('/bank/' + action, { method: 'POST', body });
         Object.assign(bank, { save: null, borrow: null, quantity: null, repay: null });
         await loadBank();
-      } catch (error) { bank.problem = error.message; } finally { bank.busy = false; }
+      } catch (error) {
+        bank.problem = error.message;
+        report(error); // The line above the forms can be off screen
+      } finally { bank.busy = false; }
     };
 
     // ---------- recharge shop ----------
@@ -659,13 +664,18 @@ createApp({
       Object.assign(stage, { symbol, history: [] });
       loadStage();
     };
-    // Opens on the player's largest holding, or else the day's biggest mover
+    // Opens on the player's largest holding. A new player starts on a quiet company rather than
+    // the day's biggest mover, which is often a crash, and is told why it is there.
+    const suggested = ref(null);
     watch(() => [Boolean(portfolio.value), Object.keys(quotes).length], () => {
       if (focused.value || !portfolio.value || !Object.keys(quotes).length) return;
-      const movers = Object.values(quotes).sort((a, b) => Math.abs(b.changePercent) - Math.abs(a.changePercent));
-      // A company that has stopped for the day would leave both buttons dead
-      const mover = movers.find((q) => !q.halted) || movers[0];
-      focus(holdings.value[0]?.symbol && quotes[holdings.value[0].symbol] ? holdings.value[0].symbol : mover.symbol);
+      const held = holdings.value[0]?.symbol;
+      if (held && quotes[held]) return focus(held);
+      const calm = Object.values(quotes).sort((a, b) => Math.abs(a.changePercent) - Math.abs(b.changePercent));
+      const safe = calm.filter((q) => !q.halted && q.status !== 'distressed');
+      const pick = safe.find((q) => q.price <= portfolio.value.balance) || safe[0] || calm[0];
+      suggested.value = pick.symbol;
+      focus(pick.symbol);
     });
 
     const predictions = Floor.usePredictions(() => user.value?.id || user.value?._id || null, (call) => {
@@ -716,7 +726,7 @@ createApp({
     });
 
     // ---------- trading ----------
-    const trade = reactive({ symbol: null, side: 'buy', quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, loading: false, problem: '' });
+    const trade = reactive({ symbol: null, side: 'buy', by: 'shares', amount: null, quantity: 1, review: null, unsure: false, busy: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, loading: false, problem: '' });
     // days is 0 for the last half hour, which follows live prices
     const chartPoints = computed(() => (trade.days
       ? trade.daily.slice(-trade.days).map((d) => ({ price: d.close, timestamp: d.date, market: d.market }))
@@ -731,7 +741,32 @@ createApp({
       return trade.side === 'sell' ? held.value : mostToBuy(selected.value);
     });
     const estimate = computed(() => orderValue(selected.value, trade.side, Number(trade.quantity) || 0));
+    // The most shares whose cost, fee included, stays within an amount of money
+    const sharesFor = (stock, side, amount) => {
+      if (!stock || !(amount > 0)) return 0;
+      let low = 0;
+      let high = Math.ceil((amount / stock.price) * 1100) + 1; // in thousandths of a share
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (orderValue(stock, side, middle / 1000).total <= amount + 1e-9) low = middle;
+        else high = middle - 1;
+      }
+      return low / 1000;
+    };
+    const setAmount = (amount) => {
+      trade.amount = amount;
+      trade.quantity = sharesFor(selected.value, trade.side, amount);
+    };
+    const orderBy = (by) => {
+      trade.by = by;
+      if (by === 'amount') trade.amount = estimate.value.total ? round(estimate.value.total) : null;
+    };
+    const useMax = () => {
+      trade.quantity = maxQuantity.value;
+      if (trade.by === 'amount') trade.amount = round(estimate.value.total);
+    };
     const tradeProblem = computed(() => {
+      if (trade.by === 'amount' && trade.kind === 'market' && !isShares(trade.quantity)) return 'Enter an amount of money large enough for 0.001 of a share.';
       if (!isShares(trade.quantity)) return 'Enter an amount of shares from 0.001, with up to three decimals.';
       if (!portfolio.value) return '';
       if (selected.value?.halted) return 'This price reached today\'s limit, so trading stops until tomorrow.';
@@ -743,8 +778,21 @@ createApp({
       }
       return '';
     });
-    watch(() => [trade.side, trade.quantity, trade.kind], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
+    watch(() => [trade.side, trade.quantity, trade.kind, trade.target], () => { trade.review = null; trade.unsure = false; trade.error = ''; });
     watch(() => trade.side, (side) => { if (side === 'buy' && trade.kind === 'stop') trade.kind = 'market'; });
+    // A number typed for buying means nothing for selling
+    const chooseSide = (side) => {
+      if (trade.side === side) return;
+      trade.side = side;
+      trade.by = side === 'buy' ? 'amount' : 'shares';
+      trade.quantity = startingShares(trade.symbol, side);
+      if (side === 'buy') trade.amount = round(orderValue(quotes[trade.symbol], side, trade.quantity).total);
+    };
+    // A stop-loss usually protects the whole holding
+    watch(() => trade.kind, (kind) => {
+      if (kind !== 'market') trade.by = 'shares';
+      if (kind === 'stop' && held.value) trade.quantity = held.value;
+    });
     // A starting suggestion: the present price, or 5% under it for a stop-loss
     watch(() => trade.kind, (kind) => {
       if (kind !== 'market' && selected.value) trade.target = round(selected.value.price * (kind === 'stop' ? 0.95 : 1));
@@ -756,6 +804,18 @@ createApp({
       if (trade.kind === 'stop' && trade.target >= selected.value?.price) return 'A stop-loss price must be below the present price.';
       return '';
     });
+    // What a waiting order comes to if it happens at the price asked for, fee included
+    const orderEstimate = computed(() => {
+      const quantity = Number(trade.quantity) || 0;
+      const gross = quantity * (Number(trade.target) || 0);
+      const fee = gross * market.costs.feeRate;
+      return { fee, total: trade.side === 'buy' ? gross + fee : Math.max(0, gross - fee) };
+    });
+    const reviewPlaced = () => {
+      trade.review = { placed: true };
+      trade.error = '';
+      nextTick(() => reviewBox.value?.focus());
+    };
     const placeOrder = async () => {
       if (trade.busy) return;
       trade.busy = true;
@@ -783,7 +843,10 @@ createApp({
 
     const openTrade = async (symbol, side = 'buy', retry = null) => {
       if (!quotes[symbol]) return toast('This stock is no longer listed', 'error');
-      Object.assign(trade, { symbol, side, quantity: retry?.quantity || startingShares(symbol, side), review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, reason: '', dividend: null, results: null });
+      const quantity = retry?.quantity || startingShares(symbol, side);
+      const by = side === 'buy' && !retry ? 'amount' : 'shares';
+      const amount = by === 'amount' ? round(orderValue(quotes[symbol], side, quantity).total) : null;
+      Object.assign(trade, { symbol, side, by, amount, quantity, review: null, unsure: false, error: '', history: [], daily: [], days: 0, kind: 'market', target: null, reason: '', dividend: null, results: null });
       await nextTick();
       // Set after the tick, because changing the side or quantity clears a review
       if (retry) Object.assign(trade, { review: retry.review, error: retry.error, unsure: true });
@@ -826,6 +889,8 @@ createApp({
       short.symbol = trade.symbol;
       closeTrade();
       go('portfolio');
+      // The section is far down the page
+      setTimeout(() => document.getElementById('short')?.scrollIntoView({ block: 'start' }), 150);
     };
     const newsNote = (event) => Learn.newsNote(event, market.mode, holdings.value);
     // The largest holding, as a share of everything the player has
@@ -881,6 +946,19 @@ createApp({
 
     // ---------- navigation ----------
     const views = computed(() => VIEWS.filter((v) => !v.admin || user.value?.role === 'admin'));
+
+    // The menu takes the keyboard when it opens and hands it back when it closes
+    const moreButton = ref(null);
+    const menuSheet = ref(null);
+    watch(menuOpen, (open) => {
+      if (open) nextTick(() => menuSheet.value?.querySelector('button')?.focus());
+      // Runs before the menu is taken away, while it still holds the focus
+      else if (menuSheet.value?.contains(document.activeElement)) moreButton.value?.focus();
+    });
+    watch(() => [user.value?.username, view.value], () => {
+      document.title = user.value ? `${VIEWS.find((v) => v.id === view.value)?.label} · Stock Sim` : 'Sign in · Stock Sim';
+    }, { immediate: true });
+    const viewLabel = computed(() => VIEWS.find((v) => v.id === view.value)?.label);
 
     // ---------- first-time walkthrough ----------
     const guide = reactive({ step: 0 });
@@ -1011,7 +1089,8 @@ createApp({
 
     return {
       token, user, booting, view, views, go, menuOpen, connected, market, loading, errors, failed, retry, toasts,
-      auth, submitAuth, logout,
+      auth, authError, submitAuth, logout, moreButton, menuSheet, viewLabel, suggested,
+      setAmount, orderBy, useMax, orderEstimate, reviewPlaced, chooseSide,
       filters, stockList, shownCount, sectorOptions, quotes,
       stage, wave, stagePrices, focused, heldShares, mapStocks, mapShares, buyMax, holdMin, buyCost, sellCost, focus, loadStage, economy, centralRate,
       predictions, prediction, onPredict, lean, holdOrder,

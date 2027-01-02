@@ -162,6 +162,9 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; display: flex; fl
 dialog.trade { width: min(520px, 100%); max-height: min(92vh, 100%); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow-y: auto; scroll-padding-bottom: 88px; }
 dialog.trade::backdrop { background: rgba(3, 8, 6, .72); }
 .trade-body { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+p.total { display: flex; justify-content: space-between; gap: 12px; width: 100%; margin: 0 0 8px; }
+.total strong { font: 700 1.25rem/1.3 var(--mono); }
+.stepper input[type=number] { flex: 1; min-width: 0; }
 /* The next step stays in view however long the panel is */
 .trade-actions { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
 .trade-body > p, .results p { margin: 0 0 8px; }
