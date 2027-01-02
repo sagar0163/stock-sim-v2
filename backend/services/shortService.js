@@ -12,7 +12,7 @@ const ledger = require('./ledger');
 const pricing = require('./pricing');
 const economy = require('./economyService');
 const { loadStock, supplyMaker, movePrice, addFees, tradesMade, findRequest } = require('./tradeService');
-const { SHORT, BANKING, ECONOMY, GAME_YEAR_DAYS } = require('../config/game');
+const { SHORT, BANKING, GAME_YEAR_DAYS } = require('../config/game');
 const { exclusive } = require('../utils/queue');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents, fromCents } = require('../utils/money');
@@ -88,11 +88,12 @@ const openShort = async ({ user, symbol, quantity, requestId }) => {
     'SELECT coalesce(sum(held - margin), 0) AS cents FROM shorts WHERE symbol = $1', [symbol]
   );
   const mine = user.shorts.find((s) => s.symbol === symbol);
-  if ((mine ? mine.held - mine.margin : 0) + terms.total > toCents(ECONOMY.positionLimit)) {
-    throw new HttpError(400, `You can short at most ${dollars(toCents(ECONOMY.positionLimit))} of one company`);
+  if ((mine ? mine.held - mine.margin : 0) + terms.total > toCents(BANKING.maxLoan)) {
+    throw new HttpError(400, `You can short at most ${dollars(toCents(BANKING.maxLoan))} of one company`);
   }
   if (others + terms.total > toCents(BANKING.maxPerCompany)) {
-    throw new HttpError(400, `No more ${symbol} shares can be borrowed for now`);
+    const left = Math.max(0, toCents(BANKING.maxPerCompany) - others);
+    throw new HttpError(400, `Others have borrowed most of the ${symbol} shares. ${dollars(left)} worth is left`);
   }
 
   await supplyMaker(stock, 'sell', quantity, terms);

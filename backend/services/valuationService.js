@@ -102,11 +102,13 @@ const computeStandings = async () => {
     recorded = dayKey();
   }
   const weekKey = weekStartKey();
-  const [users, prices, openings] = await Promise.all([
+  const [users, prices, openings, traders] = await Promise.all([
     User.find("role <> 'bot'"),
     loadPrices(),
-    openingValues(dayKey(), weekKey)
+    openingValues(dayKey(), weekKey),
+    db.rows("SELECT DISTINCT user_id FROM transactions WHERE type IN ('buy', 'sell')")
   ]);
+  const traded = new Set(traders.map((t) => String(t.user_id)));
 
   // Money a player bought is not a gain, so it is added to what they started with
   const deposited = await recharge.deposits(users);
@@ -119,6 +121,7 @@ const computeStandings = async () => {
       portfolioValue: value,
       holdings: user.portfolio.length,
       resets: user.resets || 0,
+      traded: traded.has(String(user._id)),
       memberSince: user.createdAt
     };
     const baselines = {
@@ -156,7 +159,8 @@ const rank = (standings, period) => {
   if (!ranked.has(standings)) ranked.set(standings, {});
   const done = ranked.get(standings);
   done[period] ||= [...standings]
-    .sort((a, b) => (b.periods[period].pnlPercent - a.periods[period].pnlPercent)
+    // Someone who has never traded has made no decisions to rank, so comes after those who have
+    .sort((a, b) => (b.traded - a.traded) || (b.periods[period].pnlPercent - a.periods[period].pnlPercent)
       || b.portfolioValue - a.portfolioValue
       || a.memberSince - b.memberSince)
     .map(({ periods, ...entry }, index) => ({ ...entry, ...periods[period], rank: index + 1 }));

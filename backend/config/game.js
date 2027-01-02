@@ -66,8 +66,14 @@ const RESULTS = {
   surpriseSpread: 0.08,
   // How much of the surprise the price moves by
   priceShare: 0.5,
-  // What the market expects profit to grow by each quarter
-  growth: 0.015
+  // What the market expects profit to grow by each quarter: about the 9% a year shares are
+  // expected to earn, so that prices and profits stay in step
+  growth: 0.022,
+  // A price far from what the company's profit supports is pulled towards it: by this share of
+  // the gap a game year, and the gap counts for no more than `widestGap` (as a log of the ratio).
+  // Weak next to the random moves, and less than borrowing shares to sell short costs.
+  pullPerYear: 0.12,
+  widestGap: 0.5
 };
 
 // Short selling (see services/shortService.js)
@@ -171,7 +177,8 @@ const BANKING = {
   minLoan: scaled(1000),
   // The most one player can owe, and all players together against one company. The second
   // keeps what borrowed money can do to a price below the cost of buying and selling.
-  maxLoan: scaled(100000),
+  // One player gets at most half of that, so that the first to borrow cannot take all of it
+  maxLoan: scaled(75000),
   maxPerCompany: scaled(150000),
   // A warning when the debt passes this share of the pledged shares' value; after the grace
   // time enough shares are sold to bring it back to `restoreTo`

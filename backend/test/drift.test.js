@@ -21,4 +21,18 @@ describe('market drift', () => {
     const kept = Math.exp(of('aggressive') * between) * (1 - 0.2405);
     assert.ok(Math.abs(kept - (1 + MARKET.returnPercent / 100) ** (between / year)) < 1e-9);
   });
+
+  it('pulls a price gently towards what the company earns', () => {
+    const at = (price) => drift.perTick({ stock: { price, sector: 'Technology', results: { expected: 1, past: [] } } }) * year;
+    const plain = drift.perTick() * year;
+    // Technology is usually 30 times a year's profit of 4
+    assert.ok(Math.abs(at(120) - plain) < 1e-9);
+    assert.ok(at(60) > plain && at(240) < plain);
+    assert.ok(Math.abs(at(1) - plain - 0.06) < 1e-9 && Math.abs(at(9999) - plain + 0.06) < 1e-9);
+  });
+
+  it('is given the results of each company by the market tick', () => {
+    const source = require('node:fs').readFileSync(require.resolve('../services/marketSimulator'), 'utf8');
+    assert.match(source, /PRICE_FIELDS = \[[^\]]*'results'/);
+  });
 });

@@ -116,7 +116,8 @@ const borrow = (userId, { bank: bankId, symbol, quantity, cents }) => change(use
   // its price far enough to matter
   const [{ cents: owed }] = await db.rows('SELECT coalesce(sum(cents), 0) AS cents FROM loans WHERE symbol = $1', [symbol]);
   if (owed + cents > toCents(BANKING.maxPerCompany)) {
-    throw new HttpError(400, `The banks have lent all they will against ${symbol} for now`);
+    const left = Math.max(0, toCents(BANKING.maxPerCompany) - owed);
+    throw new HttpError(400, `The banks have lent most of what they will against ${symbol}. ${dollars(left)} is left`);
   }
 
   // The bank keeps a share of what is saved with it
