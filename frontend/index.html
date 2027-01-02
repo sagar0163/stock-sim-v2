@@ -106,7 +106,7 @@
             <small v-if="news.length" class="muted">{{ market.mode === 'simulated' && news[0].impact ? 'already in the price' : when(news[0].startTime) }}</small>
           </button>
 
-          <p v-if="portfolio && !holdings.length" class="hint"><strong>Make your first trade:</strong> pick a company on the floor, then hold Buy and let go when the amount looks right.<template v-if="suggested && suggested === stage.symbol"> {{ suggested }} is shown to start with because its price has been quiet today and you can afford it. It is not advice to buy it.</template></p>
+          <p v-if="portfolio && !holdings.length" class="hint"><strong>Make your first trade:</strong> pick a company on the floor, then hold Buy and let go when the amount looks right.<template v-if="suggested && suggested === stage.symbol">&#32;{{ suggested }} is shown to start with because its price has been quiet today and you can afford it. It is not advice to buy it.</template></p>
 
           <button v-if="lessons.data?.lesson" class="wire" @click="awardsTab = 'lessons'; go('awards')">
             <span class="tag">Lesson</span>
@@ -157,7 +157,7 @@
               </div>
 
               <div class="holds">
-                <hold-button side="buy" :symbol="focused.symbol" :cost="buyCost" :max="buyMax" :min="holdMin" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
+                <hold-button side="buy" :symbol="focused.symbol" :cost="buyCost" :max="buyMax" :min="holdMin" :worth="totals ? totals.value : 0" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'buy')"></hold-button>
                 <hold-button side="sell" :symbol="focused.symbol" :cost="sellCost" :max="heldShares(focused.symbol)" :min="holdMin" :blocked="focused.halted ? 'stopped for today' : ''" :disabled="stage.busy || !connected || !portfolio || focused.halted" @order="holdOrder" @exact="openTrade(focused.symbol, 'sell')"></hold-button>
               </div>
               <div class="line">
@@ -704,7 +704,7 @@
           <label>{{ trade.kind === 'stop' ? 'Sell if the price falls to' : trade.side === 'buy' ? 'Pay at most, per share' : 'Accept at least, per share' }}
             <money-input v-model="trade.target"></money-input>
           </label>
-          <p class="muted"><term :name="trade.kind">{{ trade.kind === 'stop' ? 'How a stop-loss works' : 'How a limit order works' }}</term> · You hold {{ held }} shares. Cash and shares are checked when it happens, not set aside now.</p>
+          <p class="muted"><term :name="trade.kind">{{ trade.kind === 'stop' ? 'How a stop-loss works' : 'How a limit order works' }}</term> · You hold {{ held }} shares. You need the cash or shares now, and they are checked again when it happens. Nothing is set aside.</p>
           <p v-if="orderProblem" class="error">{{ orderProblem }}</p>
           <p v-if="trade.error" class="error" role="alert">{{ trade.error }}</p>
           <div class="trade-actions">
