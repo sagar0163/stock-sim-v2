@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- The interface is reworked around five places that are the same on every device: Floor, Market, Portfolio, Learn and Ranks. Watchlist and News are part of Market, History and Banks part of Portfolio, and the shop, currency and sign-out are in the account menu. Old addresses still work.
+- A company opens on its facts before the order. An order to buy shows the rise it needs to break even, what a usual day does to it, and how much of the player's money it is. Short selling is a side of the same ticket, with what it makes or loses at other prices and a confirm step.
+- The Floor shows the gap to the market beside net worth and always names one next step. New players get a five-step first day in place of the slide show. Lessons already learned can be read again, and a page explains every word the game uses.
 - Balance: shares now drift up (about 9% a game year expected, with good and bad years), companies run into trouble a quarter as often, and every one-sided story has a mirror twin, so no sector wins from stories on average. Bank shares earn extra for the risk of their stories.
 - Fixed: a dropped database connection no longer stops the server; one failing part of a market tick no longer stops the rest; a failure can no longer lose a day's company events or a story; local data files are left out of the Docker image; `make clean` keeps the database; lint fails on a broken file.
 - Failed companies now count in the market comparison and index. Added `make backup` and `make restore`.
