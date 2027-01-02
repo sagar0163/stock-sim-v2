@@ -27,6 +27,9 @@ const status = async (userId) => {
     done: (user.lessonsDone || []).length,
     total: LESSONS.length,
     locked,
+    // Already answered rightly, so the player has been shown these answers
+    learned: LESSONS.filter((l) => (user.lessonsDone || []).includes(l.id))
+      .map(({ id, title, question, options, answer: right, why }) => ({ id, title, question, answer: options[right], why })),
     lesson: lesson && !locked ? { id: lesson.id, title: lesson.title, question: lesson.question, options: lesson.options } : null
   };
 };
