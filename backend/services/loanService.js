@@ -149,6 +149,21 @@ const repay = (userId, cents) => change(userId, async (user) => {
   await payOff(user, amount);
 });
 
+// Moves up to `cents` of a player's savings back to cash, as far as the banks can pay.
+// Changes the user object; the caller saves it.
+const takeFromSavings = async (user, cents) => {
+  let wanted = cents;
+  for (const held of [...user.savings]) {
+    const taken = Math.min(wanted, held.cents, await vaultOf(held.bank));
+    if (taken <= 0) continue;
+    await move(user, held.bank, -taken, 'withdraw');
+    held.cents -= taken;
+    held.settled = Math.min(held.settled, held.cents);
+    if (!held.cents) drop(user, held);
+    wanted -= taken;
+  }
+};
+
 // Called when a player starts again: savings come back as cash and the debt is written off
 const close = async (user) => {
   for (const held of [...user.savings]) {
@@ -299,4 +314,4 @@ const mine = async (userId) => {
   };
 };
 
-module.exports = { deposit, withdraw, borrow, repay, close, accrue, checkMargin, maybeRun, mine };
+module.exports = { takeFromSavings, deposit, withdraw, borrow, repay, close, accrue, checkMargin, maybeRun, mine };

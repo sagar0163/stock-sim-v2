@@ -90,14 +90,21 @@ const settle = (paymentId, outcome) => exclusive(() => db.transaction(async () =
   const recharge = await Recharge.findOne('payment_id = $1', [paymentId]);
   if (!recharge) throw new HttpError(404, 'Payment not found');
 
+  const refund = (status = 'refunded') => {
+    recharge.status = status;
+    recharge.refundedAt = new Date();
+  };
+
   if (outcome === 'failed') {
     if (recharge.status === 'pending') recharge.status = 'failed';
   } else if (outcome === 'succeeded') {
-    // A payment that arrives after the wait is still honoured: the player has paid
-    if (recharge.status === 'pending' || recharge.status === 'expired') {
+    // A failed payment can be tried again and go through. One that arrives after the wait is
+    // honoured if the price has not risen since: otherwise orders could be kept to pay later.
+    if (['pending', 'failed', 'expired'].includes(recharge.status)) {
       const vault = await vaultCents();
-      if (recharge.gameCents >= vault) {
-        // The bank can no longer fund it, so the real money has to be given back
+      const late = recharge.status === 'expired' || recharge.expiresAt <= new Date();
+      if (recharge.gameCents >= vault || (late && (await quote(fromCents(recharge.gameCents))).realCents > recharge.realCents)) {
+        // The bank can no longer fund it at that price, so the real money has to be given back
         recharge.status = 'refund_due';
       } else {
         const user = await User.findById(recharge.userId);
@@ -109,18 +116,20 @@ const settle = (paymentId, outcome) => exclusive(() => db.transaction(async () =
       }
     }
   } else if (outcome === 'refunded') {
-    if (recharge.status === 'refund_due') {
-      recharge.status = 'refunded';
-      recharge.refundedAt = new Date();
+    if (['refund_due', 'pending', 'failed', 'expired'].includes(recharge.status)) {
+      // Nothing was credited, and a success heard about afterwards must not credit it
+      refund();
     } else if (recharge.status === 'paid') {
-      // Take back what the player still holds as cash. Anything already spent stays with them.
+      // Take back what the player still has in cash and savings. Anything spent stays with them.
       const user = await User.findById(recharge.userId);
+      if (user.cash < recharge.gameCents) {
+        await require('./loanService').takeFromSavings(user, recharge.gameCents - user.cash);
+      }
       const taken = Math.min(user.cash, recharge.gameCents);
       await ledger.grant(user, -taken, 'recharge');
       await User.save(user);
       await addPutIn(user._id, -taken);
-      recharge.status = 'refunded';
-      recharge.refundedAt = new Date();
+      refund();
       recharge.clawedCents = taken;
       recharge.shortfallCents = recharge.gameCents - taken;
     }

@@ -102,6 +102,51 @@ describe('recharge shop', () => {
     await t.assertBalanced();
   });
 
+  it('credits a payment that failed and then went through', async () => {
+    const player = await t.register();
+    const started = await buy(player, RECHARGE.minOrder);
+    const before = await t.cashOf(player.id);
+    await webhook(started.body.paymentId, 'failed');
+    assert.equal((await webhook(started.body.paymentId, 'succeeded')).body.status, 'paid');
+    assert.equal(await t.cashOf(player.id), before + RECHARGE.minOrder);
+    await t.assertBalanced();
+  });
+
+  it('credits nothing for a payment already refunded', async () => {
+    const player = await t.register();
+    const started = await buy(player, RECHARGE.minOrder);
+    const before = await t.cashOf(player.id);
+    assert.equal((await webhook(started.body.paymentId, 'refunded')).body.status, 'refunded');
+    assert.equal((await webhook(started.body.paymentId, 'succeeded')).body.status, 'refunded');
+    assert.equal(await t.cashOf(player.id), before);
+  });
+
+  it('does not sell at an old price to someone who pays late after it has risen', async () => {
+    const player = await t.register();
+    const old = await buy(player, RECHARGE.minOrder);
+    const other = await t.register();
+    await pay(other, (await buy(other, RECHARGE.referenceVault / 2)).body.id);
+    await buy(player, RECHARGE.minOrder); // expires the first
+    assert.equal((await webhook(old.body.paymentId, 'succeeded')).body.status, 'refund_due');
+    await t.assertBalanced();
+  });
+
+  it('takes a refund from savings when the cash has been put there', async () => {
+    const player = await t.register();
+    const started = await buy(player, RECHARGE.minOrder);
+    await pay(player, started.body.id);
+    await require('../services/bankService').open();
+    const [bank] = (await t.request('/api/bank')).body.banks;
+    const cash = await t.cashOf(player.id);
+    const saved = await t.request('/api/bank/deposit', { method: 'POST', token: player.token, body: { bank: bank.id, amount: cash } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    await webhook(started.body.paymentId, 'refunded');
+    const refunded = await t.Recharge.findById(started.body.id).lean();
+    assert.equal(refunded.shortfallCents, 0);
+    assert.equal(await t.cashOf(player.id), 0);
+    await t.assertBalanced();
+  });
+
   it('only accepts confirmations signed by the provider', async () => {
     const player = await t.register();
     const started = await buy(player, RECHARGE.minOrder);
