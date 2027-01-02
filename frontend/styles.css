@@ -316,6 +316,10 @@ main#content:has(> .floor) { max-width: 1440px; }
 .note { position: fixed; top: 60px; right: 16px; z-index: 30; width: min(360px, calc(100vw - 32px)); max-height: 60dvh; overflow-y: auto; border-left: 4px solid var(--up); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .note p { margin: 8px 0 0; font-size: .9rem; }
 .versus { margin-block: var(--gap); }
+/* Wide screens: the note after a trade sits clear of the company's panel */
+@media (min-width: 801px) { .note { top: auto; bottom: 16px; right: auto; left: 236px; } }
+/* Tablets: tighter cells, so that every column fits beside the sidebar */
+@media (min-width: 801px) and (max-width: 1100px) { th, td { padding: 10px 6px; font-size: .82rem; } }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .toolbar label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }

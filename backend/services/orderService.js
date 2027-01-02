@@ -3,6 +3,7 @@ const Order = require('../models/Order');
 const Stock = require('../models/Stock');
 const User = require('../models/User');
 const { executeTrade } = require('./tradeService');
+const pricing = require('./pricing');
 const { HttpError } = require('../utils/errors');
 const { roundMoney, toCents } = require('../utils/money');
 const { roundShares } = require('../utils/shares');
@@ -97,17 +98,21 @@ const fill = async (order) => {
 const run = async () => {
   const open = await Order.find("status = 'open'", [], { order: 'created_at, id' });
   if (!open.length) return 0;
-  const stocks = await Stock.find('symbol = ANY($1)', [open.map((o) => o.symbol)], { fields: ['symbol', 'price'] });
-  const prices = new Map(stocks.map((s) => [s.symbol, roundMoney(s.price)]));
+  const fields = ['symbol', 'price', 'ref', 'k', 'issued', 'makerShares'];
+  const stocks = await Stock.find('symbol = ANY($1)', [open.map((o) => o.symbol)], { fields });
+  const bySymbol = new Map(stocks.map((s) => [s.symbol, s]));
 
   let filled = 0;
   for (const order of open) {
-    if (prices.has(order.symbol) && !reached(order, prices.get(order.symbol))) continue;
+    const shown = bySymbol.get(order.symbol);
+    if (shown && !reached(order, roundMoney(shown.price))) continue;
+    // A limit the shown price has reached, but the spread and the order's own effect have not,
+    // would be refused: seen here without opening a trade for it on every tick
+    if (shown && !pricing.isLive() && !acceptable(order)(pricing.quote(shown, order.side, order.quantity))) continue;
     if (!await fill(order)) continue;
     filled += 1;
     // This trade moved the price, which later orders must see
-    const stock = await Stock.findOne('symbol = $1', [order.symbol], { fields: ['price'] });
-    prices.set(order.symbol, stock.price);
+    bySymbol.set(order.symbol, await Stock.findOne('symbol = $1', [order.symbol], { fields }));
   }
   return filled;
 };

@@ -186,8 +186,15 @@ const accrue = (userId, today = pricing.dayKey()) => exclusive(() => db.transact
 // Called for every tick of the market
 const maybeRun = async (today = pricing.dayKey()) => {
   if (pricing.isLive()) return;
-  const users = await User.find('id IN (SELECT user_id FROM shorts)');
-  if (!users.length) return;
+  // Only those with a day's charge due, or close to being bought back. The margin of 2% covers
+  // the spread, fee and price effect that the exact sum below includes.
+  const due = await db.rows(
+    `SELECT DISTINCT sh.user_id FROM shorts sh LEFT JOIN stocks s ON s.symbol = sh.symbol
+     WHERE sh.day <> $1 OR coalesce(s.price, 0) * sh.quantity * 100 * $2 * 1.02 > sh.held`,
+    [today, SHORT.callAt]
+  );
+  if (!due.length) return;
+  const users = await User.find('id = ANY($1)', [due.map((r) => r.user_id)]);
   const stocks = await Stock.find('symbol = ANY($1)', [users.flatMap((u) => u.shorts.map((s) => s.symbol))],
     { fields: Stock.withoutHistory });
   const bySymbol = new Map(stocks.map((s) => [s.symbol, s]));

@@ -284,7 +284,16 @@ describe('economy', () => {
     await t.order(player, 'buy', 'AAPL', 100);
     await t.setPrice('AAPL', 100);
     process.env.FINNHUB_API_KEY = 'test-key';
+    const marketData = require('../services/marketDataService');
+    const { getQuote } = marketData;
+    let asOf = Date.now() - 10 * 60 * 1000;
+    marketData.getQuote = async () => ({ price: 100, previousClose: 100, asOf });
     try {
+      // An old price is not traded at
+      const stale = await t.order(player, 'buy', 'AAPL', 1);
+      assert.equal(stale.status, 503, JSON.stringify(stale.body));
+      asOf = Date.now();
+      marketData.recent.clear();
       await t.setCash(player.id, 20000000);
       const { makerShares } = await t.Stock.findOne({ symbol: 'AAPL' }).lean();
       // More than the maker holds, and far past the position limit
@@ -299,6 +308,8 @@ describe('economy', () => {
       assert.equal(pricing.priceOf(pricing.midOf(stock)), 100);
       await t.assertBalanced();
     } finally {
+      marketData.getQuote = getQuote;
+      marketData.recent.clear();
       delete process.env.FINNHUB_API_KEY;
     }
   });

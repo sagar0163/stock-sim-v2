@@ -5,6 +5,7 @@ const Account = require('../models/Account');
 const Transaction = require('../models/Transaction');
 const ledger = require('./ledger');
 const pricing = require('./pricing');
+const marketData = require('./marketDataService');
 const economy = require('./economyService');
 const { ECONOMY, STARTING_BALANCE, NEW_PLAYER_TRADES } = require('../config/game');
 const { exclusive } = require('../utils/queue');
@@ -37,7 +38,10 @@ const review = (user, stock, side, quantity, forced = false) => {
   }
 
   const terms = pricing.quote(stock, side, quantity);
-  if (terms.gross < 1) throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
+  // A leftover worth under a cent can still be cleared away, or it could never be got rid of
+  if (terms.gross < 1 && !(side === 'sell' && quantity === roundShares(holding.quantity))) {
+    throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
+  }
   if (side === 'buy') {
     if (user.cash < terms.total) throw new HttpError(400, 'Insufficient funds');
     if (!pricing.isLive()) {
@@ -105,7 +109,7 @@ const movePrice = async (stock, side, quantity, terms) => {
   const date = pricing.dayKey();
   if (pricing.isLive()) {
     // The real price stays put; the reference price absorbs the change in shares sold
-    await Stock.updateById(stock._id, { ref: pricing.refFor(stock.price, stock.k, pricing.netSold(after)) });
+    await Stock.updateById(stock._id, { price: stock.price, ref: pricing.refFor(stock.price, stock.k, pricing.netSold(after)) });
   } else {
     const price = pricing.priceOf(terms.midAfter);
     const dayOpen = pricing.openOf(stock, date);
@@ -205,7 +209,20 @@ const replay = (transaction, order) => {
 // accept(terms) can refuse the price of a waiting order; onFill(transaction) saves
 // something else together with the trade.
 // worstTotal is the most a buyer will pay, or the least a seller will accept, in dollars.
-const executeTrade = (userId, order) => exclusive(async () => {
+const executeTrade = async (userId, order) => {
+  // Asked for before joining the queue, which must not wait for the network
+  let quote = null;
+  // A repeat of a finished order needs no price
+  if (pricing.isLive() && !(order.requestId && await findRequest(userId, order.requestId))) {
+    quote = await marketData.freshQuote(order.symbol);
+    if (!quote) {
+      throw new HttpError(503, `There is no current price for ${order.symbol}. The exchange may be closed. Try again later.`);
+    }
+  }
+  return trade(userId, order, quote);
+};
+
+const trade = (userId, order, quote) => exclusive(async () => {
   const { symbol, side, quantity, requestId, reason, worstTotal, accept, onFill, forced } = order;
   let result;
 
@@ -222,6 +239,7 @@ const executeTrade = (userId, order) => exclusive(async () => {
     const user = await User.findById(userId);
     if (!user) throw new HttpError(404, 'User not found');
     const stock = await loadStock(symbol);
+    if (quote) stock.price = roundMoney(quote.price);
 
     const terms = review(user, stock, side, quantity, forced);
     if (accept && !accept(terms)) throw new HttpError(409, 'The price is not good enough for this order');

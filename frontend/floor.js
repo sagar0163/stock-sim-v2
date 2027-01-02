@@ -88,7 +88,7 @@ window.Floor = (() => {
         layout = key;
 
         const items = stocks.map((stock, i) => {
-          const target = unit * (27 + Math.min(26, Math.abs(stock.changePercent) * 10));
+          const target = unit * (27 + Math.min(26, Math.sqrt(Math.abs(stock.changePercent)) * 9));
           let body = bodies.get(stock.symbol);
           if (!body || moved) {
             const [x, y] = anchor(stock.sector);
@@ -467,6 +467,7 @@ window.Floor = (() => {
       cost: { type: Function, required: true },
       // Why trading is not possible at all just now
       blocked: { type: String, default: '' },
+      worth: { type: Number, default: 0 }, // everything the player has, to say how much of it this is
       disabled: Boolean
     },
     emits: ['order', 'exact'],
@@ -555,7 +556,11 @@ window.Floor = (() => {
         }, [
           h('i', { style: { transform: `scaleX(${progress.value})` } }),
           h('span', holding.value ? `${amount.value} shares` : `Hold to ${verb}`),
-          h('small', holding.value ? `${money(props.cost(amount.value))} · let go to ${verb}` : idle)
+          h('small', holding.value ? `${money(props.cost(amount.value))} · let go to ${verb}` : idle),
+          // Said while the amount can still be changed, not only after the order
+          holding.value && props.side === 'buy' && props.worth && props.cost(amount.value) >= props.worth * 0.25
+            ? h('small', { class: 'warn-text' }, `${Math.min(100, Math.round((props.cost(amount.value) / props.worth) * 100))}% of your money in one company`)
+            : null
         ]);
       };
     }

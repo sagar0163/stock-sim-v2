@@ -14,6 +14,12 @@ const limiter = (options) => rateLimit({
   ...options
 });
 
+// Checking a password is slow on purpose, so sign-ins that succeed are limited too, far more loosely
+const loginLimiter = () => limiter({
+  windowMs: 15 * 60 * 1000,
+  limit: () => number('LOGIN_RATE_LIMIT', 100)
+});
+
 // Only failed attempts count, so normal sign-ins are never blocked
 const authLimiter = () => limiter({
   windowMs: 15 * 60 * 1000,
@@ -52,4 +58,4 @@ const headers = () => helmet({
   strictTransportSecurity: false
 });
 
-module.exports = { allowedOrigins, authLimiter, registerLimiter, apiLimiter, headers };
+module.exports = { allowedOrigins, loginLimiter, authLimiter, registerLimiter, apiLimiter, headers };

@@ -14,6 +14,16 @@ describe('trading', () => {
   const account = () => t.User.findById(player.id).lean();
   const cash = () => t.cashOf(player.id);
 
+  it('can always clear away a holding worth under a cent', async () => {
+    const player = await t.register();
+    assert.equal((await t.order(player, 'buy', 'AAPL', 1)).status, 200);
+    assert.equal((await t.order(player, 'sell', 'AAPL', 0.999)).status, 200);
+    await t.setPrice('AAPL', 1);
+    const sold = await t.order(player, 'sell', 'AAPL', 0.001);
+    assert.equal(sold.status, 200, JSON.stringify(sold.body));
+    await t.assertBalanced();
+  });
+
   it('buys and sells with exact cents and records the profit', async () => {
     const bought = await t.order(player, 'buy', 'pfe', 3);
     assert.equal(bought.status, 200);

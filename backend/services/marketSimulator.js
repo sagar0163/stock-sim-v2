@@ -8,6 +8,7 @@ const results = require('./resultsService');
 const shorts = require('./shortService');
 const pricing = require('./pricing');
 const drift = require('./driftService');
+const retention = require('./retentionService');
 const Bank = require('../models/Bank');
 const history = require('./historyService');
 const orders = require('./orderService');
@@ -180,6 +181,7 @@ class MarketSimulator {
     await step('paying dividends', () => dividends.maybeRun());
     await step('publishing results', () => results.maybeRun());
     await step('filling waiting orders', () => orders.run());
+    await step('clearing old records', () => retention.maybeRun());
 
     await this.broadcast();
   }

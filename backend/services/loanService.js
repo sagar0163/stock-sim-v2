@@ -149,6 +149,21 @@ const repay = (userId, cents) => change(userId, async (user) => {
   await payOff(user, amount);
 });
 
+// Moves up to `cents` of a player's savings back to cash, as far as the banks can pay.
+// Changes the user object; the caller saves it.
+const takeFromSavings = async (user, cents) => {
+  let wanted = cents;
+  for (const held of [...user.savings]) {
+    const taken = Math.min(wanted, held.cents, await vaultOf(held.bank));
+    if (taken <= 0) continue;
+    await move(user, held.bank, -taken, 'withdraw');
+    held.cents -= taken;
+    held.settled = Math.min(held.settled, held.cents);
+    if (!held.cents) drop(user, held);
+    wanted -= taken;
+  }
+};
+
 // Called when a player starts again: savings come back as cash and the debt is written off
 const close = async (user) => {
   for (const held of [...user.savings]) {
@@ -260,12 +275,28 @@ const checkMargin = async (userId, now = new Date()) => {
   return 'sold';
 };
 
+// The players something may be due for: a new day's interest, or a loan that has passed the
+// warning level, has been warned about or has nothing behind it. One query, so that a tick
+// does not load every borrower to find that nothing is to be done.
+const needingWork = (today) => db.rows(
+  `SELECT user_id FROM savings WHERE day <> $1
+   UNION
+   SELECT l.user_id FROM loans l
+     LEFT JOIN holdings h ON h.user_id = l.user_id AND h.symbol = l.symbol
+     LEFT JOIN stocks s ON s.symbol = l.symbol
+   WHERE l.day <> $1 OR l.warned_at IS NOT NULL
+     OR l.cents > round(coalesce(s.price, 0) * least(coalesce(h.quantity, 0), l.quantity) * 100) * $2`,
+  [today, BANKING.warnAt]
+);
+
 // Called for every tick of the market
 const maybeRun = async () => {
   await banks.settle().catch((error) => console.error('Error settling the banks:', error.message));
   await banks.reprice().catch((error) => console.error('Error setting bank rates:', error.message));
-  const users = await User.find('id IN (SELECT user_id FROM loans UNION SELECT user_id FROM savings)');
   const today = pricing.dayKey();
+  const due = await needingWork(today);
+  if (!due.length) return;
+  const users = await User.find('id = ANY($1)', [due.map((r) => r.user_id)]);
   for (const user of users) {
     // One account that cannot be dealt with must not stop the others, or the market
     try {
@@ -299,4 +330,4 @@ const mine = async (userId) => {
   };
 };
 
-module.exports = { deposit, withdraw, borrow, repay, close, accrue, checkMargin, maybeRun, mine };
+module.exports = { takeFromSavings, deposit, withdraw, borrow, repay, close, accrue, checkMargin, maybeRun, mine };
