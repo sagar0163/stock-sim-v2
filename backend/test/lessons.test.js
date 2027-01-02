@@ -39,7 +39,8 @@ describe('paid lessons', () => {
     const player = await t.register();
     await t.request('/api/portfolio/buy', { method: 'POST', token: player.token, body: { symbol: 'AAPL', quantity: 1 } });
     const wrong = await answer(player, LESSONS[0].id, (LESSONS[0].answer + 1) % 3);
-    assert.deepEqual(wrong.body, { correct: false, paid: 0, why: null });
+    assert.deepEqual(wrong.body, { correct: false, paid: 0, why: null, hint: LESSONS[0].hint });
+    assert.ok(LESSONS.every((l) => l.hint && !l.hint.includes(l.options[l.answer])));
     assert.equal((await status(player)).body.locked, 'tomorrow');
   });
 });

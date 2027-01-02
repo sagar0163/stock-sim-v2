@@ -57,8 +57,9 @@ const answer = async (userId, id, choice) => {
         await addPutIn(user._id, cents);
       }
       await User.save(user);
-      // The answer is only shown once it is right, or a second account could copy it
-      result = { correct, paid: fromCents(cents), why: correct ? lesson.why : null };
+      // The answer is only shown once it is right, or a second account could copy it. A wrong one
+      // gets a hint that says what to think about.
+      result = { correct, paid: fromCents(cents), why: correct ? lesson.why : null, hint: correct ? null : lesson.hint };
     });
     return result;
   });
