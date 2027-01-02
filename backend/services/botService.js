@@ -23,6 +23,7 @@ const DailyBar = require('../models/DailyBar');
 const MarketEvent = require('../models/MarketEvent');
 const Order = require('../models/Order');
 const Stock = require('../models/Stock');
+const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 const ledger = require('./ledger');
 const orders = require('./orderService');
@@ -41,12 +42,14 @@ const DAY_MS = 24 * HOUR_MS;
 // moments (more often while it holds nothing), and places at most one order each time. It buys companies it `wants` until it has
 // `companies` of them, and sells what it `drops`, or what has gained more than `takes` on
 // what it paid. One that holds all the companies it means to now and then (`swaps`, a chance on
-// each look) sells its weakest, to make room for another. See `survey` for what it knows of a company.
+// each look) sells its weakest, to make room for another. It does not buy back what it sold within a
+// day, and all but the traders without a plan sell a company that is in trouble. See `survey` for what it knows of a company.
 // `name` and `lesson` are for the news when one goes bust.
 const STYLES = {
-  // Follows prices that have been rising for days, with a stop-loss under each holding
+  // Follows prices that have been rising for days, with a stop-loss under each holding that
+  // follows the price up. It takes no gain of its own accord: the stop ends a run.
   trend: {
-    looks: 20, companies: 5, stops: true, takes: 0.12, swaps: 0.05,
+    looks: 20, companies: 9, stops: true, swaps: 0.05,
     wants: (c) => c.trend > 0.03,
     drops: (c) => c.trend < -0.03,
     name: 'trend follower',
@@ -54,7 +57,7 @@ const STYLES = {
   },
   // Wants a low price for the profit and no bad results, and often waits for a better price
   bargain: {
-    looks: 10, companies: 7, limits: 0.7, takes: 0.08, swaps: 0.1,
+    looks: 10, companies: 10, limits: 0.7, takes: 0.08, swaps: 0.1,
     wants: (c) => c.dearness < 0.35 && c.surprise > -0.02,
     drops: (c) => c.dearness > 0.8 || c.surprise < -0.1,
     name: 'bargain hunter',
@@ -62,7 +65,7 @@ const STYLES = {
   },
   // Buys sound companies and keeps them, whatever the price does
   holder: {
-    looks: 5, companies: 8, takes: 0.5,
+    looks: 5, companies: 12, takes: 0.5,
     wants: (c) => c.surprise > -0.02,
     drops: (c) => c.distressed || c.surprise < -0.15,
     name: 'long-term investor',
@@ -70,7 +73,7 @@ const STYLES = {
   },
   // Trades on a whim
   random: {
-    looks: 15, companies: 6, limits: 0.3, takes: 0.06, swaps: 0.05,
+    looks: 15, companies: 10, limits: 0.3, takes: 0.06, swaps: 0.05,
     wants: () => true,
     drops: (c, random) => random() < 0.01,
     name: 'trader without a plan',
@@ -78,7 +81,7 @@ const STYLES = {
   },
   // Acts on a headline, hours late and sometimes the wrong way
   news: {
-    looks: 25, companies: 5, takes: 0.05, swaps: 0.04,
+    looks: 25, companies: 9, takes: 0.05, swaps: 0.04,
     wants: (c) => c.news > 0,
     drops: (c) => c.news < 0,
     name: 'news trader',
@@ -193,13 +196,16 @@ const sell = async (bot, { symbol }) => {
 };
 
 const buy = async (bot, companies, waiting, { keep, caution }, random) => {
+  // Buying straight back what was just sold would only pay the fees twice
+  const sold = new Set((await Transaction.find(`user_id = $1 AND type = 'sell' AND "timestamp" > $2`,
+    [bot._id, new Date(Date.now() - DAY_MS)], { fields: ['symbol'] })).map((t) => t.symbol));
   const { limits = 0, companies: most, wants } = styleOf(bot);
   const owned = new Map(bot.portfolio.map((p) => [p.symbol, p.quantity]));
   for (const { symbol, quantity } of waiting) owned.set(symbol, (owned.get(symbol) || 0) + quantity);
 
   const spare = fromCents(bot.cash) - keep - waiting.reduce((sum, o) => sum + o.price * o.quantity, 0);
   const room = (c) => roomFor(c, owned.get(c.symbol) || 0) * c.price;
-  const company = pick(companies.filter((c) => !c.distressed && (owned.has(c.symbol) || owned.size < most)
+  const company = pick(companies.filter((c) => !c.distressed && !sold.has(c.symbol) && (owned.has(c.symbol) || owned.size < most)
     && room(c) >= BOTS.minTrade && wants(c, random)), random);
   const size = Math.min(BOTS.minTrade + random() * (1 - caution) * (BOTS.maxTrade - BOTS.minTrade), spare);
   if (!company || size < BOTS.minTrade) return null;
@@ -217,19 +223,23 @@ const buy = async (bot, companies, waiting, { keep, caution }, random) => {
   return order;
 };
 
-// Puts a stop-loss under shares that have none, a random distance down and closer with caution
+// Puts a stop-loss under shares that have none, a random distance down and closer with caution,
+// and moves one up once the price has left it well behind
 const protect = async (botId, companies, caution, random) => {
-  const [bot, stops] = await Promise.all([
-    User.findById(botId),
-    waitingOf(botId).then((list) => list.filter((o) => o.side === 'sell'))
-  ]);
+  const [bot, waiting] = await Promise.all([User.findById(botId), waitingOf(botId)]);
+  const stops = waiting.filter((o) => o.side === 'sell');
+  const below = (price, distance) => roundMoney(price * (1 - distance * (1 - caution / 2)));
   for (const { symbol, quantity } of bot.portfolio) {
-    const covered = stops.filter((o) => o.symbol === symbol).reduce((sum, o) => sum + o.quantity, 0);
-    const bare = roundShares(quantity - covered);
     const price = companies.find((c) => c.symbol === symbol)?.price;
-    if (!price || bare < 0.001) continue;
+    if (!price) continue;
+    const mine = stops.filter((o) => o.symbol === symbol);
+    const behind = mine.some((o) => o.price < below(price, 0.09) * 0.98);
+    if (behind) await cancelOrders(bot, { symbol, side: 'sell' });
+    const covered = behind ? 0 : mine.reduce((sum, o) => sum + o.quantity, 0);
+    const bare = roundShares(quantity - covered);
+    if (bare < 0.001) continue;
     await orders.place(botId, {
-      symbol, side: 'sell', type: 'stop', quantity: bare, price: roundMoney(price * (1 - (0.06 + random() * 0.06) * (1 - caution / 2)))
+      symbol, side: 'sell', type: 'stop', quantity: bare, price: below(price, behind ? 0.09 : 0.06 + random() * 0.06)
     });
   }
 };
@@ -281,7 +291,7 @@ const act = async (bot, random = Math.random) => {
 
   // One with more companies than it should have sells one at a time, and buys nothing meanwhile
   const tooMany = held.length > style.companies;
-  const dropped = held.filter((c) => hurts(c) || pays(c) || style.drops(c, random));
+  const dropped = held.filter((c) => hurts(c) || pays(c) || (c.distressed && style !== STYLES.random) || style.drops(c, random));
   const unwanted = tooMany ? held.filter((c) => !style.wants(c, random)) : [];
   let leaving = pick([dropped, unwanted, tooMany ? held : []].find((list) => list.length) || [], random);
   if (!leaving && held.length === style.companies && random() < (style.swaps || 0)) {
