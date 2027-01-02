@@ -38,7 +38,10 @@ const review = (user, stock, side, quantity, forced = false) => {
   }
 
   const terms = pricing.quote(stock, side, quantity);
-  if (terms.gross < 1) throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
+  // A leftover worth under a cent can still be cleared away, or it could never be got rid of
+  if (terms.gross < 1 && !(side === 'sell' && quantity === roundShares(holding.quantity))) {
+    throw new HttpError(400, 'This order is worth less than one cent. Try more shares.');
+  }
   if (side === 'buy') {
     if (user.cash < terms.total) throw new HttpError(400, 'Insufficient funds');
     if (!pricing.isLive()) {

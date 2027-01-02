@@ -16,4 +16,12 @@ describe('sign-up limit', () => {
     assert.deepEqual([await signUp(1), await signUp(2), await signUp(3)], [201, 201, 429]);
     assert.equal(await t.User.countDocuments(), 2);
   });
+
+  it('limits sign-ins that succeed as well, as each one costs a password check', async () => {
+    process.env.LOGIN_RATE_LIMIT = '2';
+    const signIn = async () => (await t.request('/api/auth/login', {
+      method: 'POST', body: { email: 'flood1@example.test', password: 'long-enough-1' }
+    })).status;
+    assert.deepEqual([await signIn(), await signIn(), await signIn()], [200, 200, 429]);
+  });
 });

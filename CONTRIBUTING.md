@@ -34,8 +34,8 @@ cd stock-sim-v2
 cd backend
 npm install
 
-# Database for development and tests (needs a replica set)
-docker compose up -d --wait mongodb
+# Database for development and tests
+docker compose up -d --wait postgres
 
 # Run, then open http://localhost:3000
 cp .env.example .env   # set JWT_SECRET

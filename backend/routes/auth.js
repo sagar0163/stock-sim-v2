@@ -4,7 +4,7 @@ const db = require('../db');
 const router = express.Router();
 const User = require('../models/User');
 const { generateToken, auth } = require('../middleware/auth');
-const { authLimiter, registerLimiter } = require('../middleware/security');
+const { loginLimiter, authLimiter, registerLimiter } = require('../middleware/security');
 const { HttpError, asyncHandler } = require('../utils/errors');
 const validate = require('../utils/validate');
 const valuation = require('../services/valuationService');
@@ -55,7 +55,7 @@ router.post('/register', registerLimiter(), asyncHandler(async (req, res) => {
 }));
 
 // Login
-router.post('/login', authLimiter(), asyncHandler(async (req, res) => {
+router.post('/login', loginLimiter(), authLimiter(), asyncHandler(async (req, res) => {
   // Looser than registration so that older accounts can still sign in
   const email = validate.text(req.body.email, 'Email', { max: 254 }).toLowerCase();
   const { password } = req.body;
